@@ -37,7 +37,7 @@ export function SuggestionsPanel({ assetId }: { assetId: string }) {
           if (res.llm_status === "ok") toast.success("Suggestions generated.");
           else if (res.llm_status === "rate_limited")
             toast.error("Daily suggestion limit reached.");
-          else toast.error("The suggestions provider is unavailable.");
+          else toast.error("Suggestions are unavailable right now.");
         },
         onError: () => toast.error("Could not generate suggestions."),
       },
@@ -150,7 +150,7 @@ export function SuggestionsPanel({ assetId }: { assetId: string }) {
               </span>
               <h3 className="mt-4 font-display text-[15px] font-semibold">
                 {data?.llm_status === "error"
-                  ? "The suggestions provider failed"
+                  ? "Suggestions are unavailable right now"
                   : "No suggestions generated yet"}
               </h3>
               <p className="mt-2 max-w-md text-[13px] leading-relaxed text-[var(--color-muted)]">

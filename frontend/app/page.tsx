@@ -5,7 +5,6 @@ import {
   BarChart3,
   Check,
   Eye,
-  Gauge,
   Layers,
   ScanEye,
   Upload,
@@ -18,6 +17,7 @@ import { SmoothScroll } from "@/components/smooth-scroll";
 import { Button } from "@/components/ui/button";
 import { Bezel } from "@/components/ui/bezel";
 import { Eyebrow, Reveal, Stagger, StaggerItem } from "@/components/ui/primitives";
+import { PASSWORD_RESET_ENABLED } from "@/lib/features";
 
 const CAPABILITIES = [
   {
@@ -28,7 +28,7 @@ const CAPABILITIES = [
   },
   {
     icon: ScanEye,
-    tag: "SalGAN + U-Net",
+    tag: "Deep-learning model",
     title: "The model predicts attention",
     body: "A saliency network trained on eye-tracking data returns a per-pixel prediction of where human eyes land first.",
   },
@@ -49,7 +49,7 @@ const STEPS = [
   {
     n: "02",
     title: "Analyse in seconds",
-    body: "Inference runs on the trained saliency model, then analytics compute dispersion, edge clutter, and peak ordering.",
+    body: "Our model predicts where eyes land first, then scores the design's clarity and viewing order.",
   },
   {
     n: "03",
@@ -59,8 +59,8 @@ const STEPS = [
 ];
 
 const PROOF = [
-  { label: "Correlation coefficient", value: "0.675", note: "CC on held-out validation" },
-  { label: "Normalised scanpath", value: "2.43", note: "NSS, higher is better" },
+  { label: "Training images", value: "17,000+", note: "photos, posters and UI screens" },
+  { label: "Clarity Score", value: "0-100", note: "one number for visual hierarchy" },
   { label: "Analysis time", value: "<1s", note: "per mockup on CPU" },
   { label: "Users needed", value: "Zero", note: "works pre-launch" },
 ];
@@ -76,13 +76,6 @@ export default function LandingPage() {
         <section className="mesh relative px-4 pb-24 pt-36 sm:pt-44">
           <div className="mx-auto grid max-w-[78rem] items-center gap-16 lg:grid-cols-[1.12fr_1.1fr] lg:gap-14">
             <div>
-              <Reveal>
-                <Eyebrow>
-                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                  Alpha Release 1.0
-                </Eyebrow>
-              </Reveal>
-
               <Reveal delay={0.06}>
                 <h1 className="mt-7 font-display text-[2.5rem] font-bold leading-[1.05] tracking-[-0.03em] sm:text-[3.1rem] lg:text-[3.35rem]">
                   See your design
@@ -185,7 +178,7 @@ export default function LandingPage() {
             <Reveal>
               <div className="flex flex-wrap items-end justify-between gap-6">
                 <div>
-                  <Eyebrow>Operational flow</Eyebrow>
+                  <Eyebrow>How it works</Eyebrow>
                   <h2 className="mt-6 max-w-xl font-display text-3xl font-bold leading-[1.1] tracking-[-0.025em] sm:text-5xl">
                     Three steps to cognitive-first design.
                   </h2>
@@ -280,9 +273,6 @@ export default function LandingPage() {
                       <Link href="/login">Log in</Link>
                     </Button>
                   </div>
-                  <p className="mt-10 font-mono text-[10px] uppercase tracking-[0.28em] text-white/45">
-                    D-Eye system online // ready for input
-                  </p>
                 </div>
               </div>
             </Reveal>
@@ -292,15 +282,14 @@ export default function LandingPage() {
 
       {/* ---------------- footer ---------------- */}
       <footer className="border-t border-[var(--color-hairline)] bg-[var(--color-surface)] px-4 py-16">
-        <div className="mx-auto grid max-w-[76rem] gap-12 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mx-auto grid max-w-[76rem] gap-12 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <Link href="/" className="flex items-center gap-2.5">
               <Logo size={26} />
               <Wordmark />
             </Link>
             <p className="mt-5 max-w-xs text-[13px] leading-relaxed text-[var(--color-muted)]">
-              Predictive visual-attention analysis for static UI mockups, built
-              on a SalGAN-style saliency model.
+              Predictive visual-attention analysis for static UI mockups.
             </p>
           </div>
 
@@ -317,28 +306,16 @@ export default function LandingPage() {
             links={[
               { label: "Log in", href: "/login" },
               { label: "Create account", href: "/register" },
-              { label: "Reset password", href: "/forgot-password" },
+              ...(PASSWORD_RESET_ENABLED
+                ? [{ label: "Reset password", href: "/forgot-password" }]
+                : []),
             ]}
           />
-          <div>
-            <h4 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--color-faint)]">
-              Project
-            </h4>
-            <p className="mt-5 text-[13px] leading-relaxed text-[var(--color-muted)]">
-              Final Year Project, Group S26CS003
-              <br />
-              University of Central Punjab
-            </p>
-          </div>
         </div>
 
         <div className="mx-auto mt-14 flex max-w-[76rem] flex-wrap items-center justify-between gap-4 border-t border-[var(--color-hairline)] pt-8">
           <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--color-faint)]">
             &copy; 2026 DesignEye &middot; All rights reserved
-          </p>
-          <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--color-faint)]">
-            <Gauge size={12} strokeWidth={1.5} />
-            Status: operational
           </p>
         </div>
       </footer>

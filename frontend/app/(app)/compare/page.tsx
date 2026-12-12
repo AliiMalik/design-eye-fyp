@@ -242,7 +242,7 @@ function CompareView() {
         <div className="text-center">
           <Eyebrow>
             <GitCompareArrows size={11} strokeWidth={1.5} />
-            A/B saliency comparison
+            A/B comparison
           </Eyebrow>
           <h1 className="mt-5 font-display text-[2.1rem] font-bold tracking-[-0.028em] sm:text-[2.5rem]">
             Compare two variants

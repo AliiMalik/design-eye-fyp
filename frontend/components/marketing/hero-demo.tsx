@@ -41,7 +41,7 @@ export function HeroDemo() {
             <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
             <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
             <span className="ml-3 truncate font-mono text-[11px] text-[var(--color-faint)]">
-              landing-hero-v2.png
+              sign-in-page.png
             </span>
             <span className="ml-auto flex items-center gap-1.5">
               <span className="relative flex h-1.5 w-1.5">

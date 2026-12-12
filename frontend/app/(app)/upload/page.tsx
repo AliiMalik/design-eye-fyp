@@ -236,13 +236,12 @@ function UploadFlow() {
     <div className="mx-auto max-w-[46rem] space-y-8">
       <Reveal>
         <div className="text-center">
-          <Eyebrow>Utility · Mockup tool</Eyebrow>
+          <Eyebrow>Upload</Eyebrow>
           <h1 className="mt-5 font-display text-[2.2rem] font-bold tracking-[-0.028em] sm:text-[2.6rem]">
             Upload UI mockup
           </h1>
           <p className="mx-auto mt-3 max-w-md text-[14.5px] leading-relaxed text-[var(--color-muted)]">
-            Prepare your design assets for attention analysis using DesignEye&apos;s
-            saliency engine.
+            Prepare your design assets for attention analysis.
           </p>
         </div>
       </Reveal>

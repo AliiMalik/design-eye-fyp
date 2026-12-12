@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/primitives";
 import { api, apiErrorMessage } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
+import { PASSWORD_RESET_ENABLED } from "@/lib/features";
 import type { TokenResponse } from "@/types/api";
 
 const schema = z.object({
@@ -81,12 +82,14 @@ function LoginForm() {
         label="Password"
         error={errors.password?.message}
         hint={
-          <Link
-            href="/forgot-password"
-            className="text-[12px] font-medium text-indigo-600 hover:underline"
-          >
-            Forgot password?
-          </Link>
+          PASSWORD_RESET_ENABLED ? (
+            <Link
+              href="/forgot-password"
+              className="text-[12px] font-medium text-indigo-600 hover:underline"
+            >
+              Forgot password?
+            </Link>
+          ) : undefined
         }
       >
         <div className="relative">

@@ -65,7 +65,7 @@ export default function DashboardPage() {
               Could not load your dashboard
             </h2>
             <p className="mt-2 text-[14px] text-[var(--color-muted)]">
-              The API did not respond. Check that the backend is running, then retry.
+              We couldn&apos;t load your workspace. Please try again.
             </p>
             <Button className="mt-6" onClick={() => window.location.reload()}>
               Retry

@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     template: "%s · DesignEye",
   },
   description:
-    "Predict where users will look before you ship. DesignEye analyses static UI mockups with a saliency model and returns attention heatmaps, a Clarity Score, and focus order.",
+    "Predict where users will look before you ship. DesignEye analyses static UI mockups and returns attention heatmaps, a Clarity Score, and focus order.",
 };
 
 export const viewport: Viewport = {
