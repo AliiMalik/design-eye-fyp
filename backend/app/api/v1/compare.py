@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Query, Response, status
@@ -145,12 +146,15 @@ async def download_comparison_report(comparison_id: str, user: CurrentUser,
             logger.warning("Could not read heatmap %s: %s", key, exc)
             return None
 
+    heat_a, heat_b = await asyncio.gather(asyncio.to_thread(_heatmap, result_a),
+                                          asyncio.to_thread(_heatmap, result_b))
     try:
-        pdf = build_comparison_report(
+        pdf = await asyncio.to_thread(
+            build_comparison_report,
             comparison,
             {"asset": asset_a, "result": result_a},
             {"asset": asset_b, "result": result_b},
-            _heatmap(result_a), _heatmap(result_b),
+            heat_a, heat_b,
         )
     except Exception as exc:  # noqa: BLE001
         raise server_error("Comparison PDF generation failed", exc) from exc

@@ -8,6 +8,7 @@ annotations the request models silently degrade to query parameters and every
 rate-limited endpoint 422s. Keep the annotations evaluated eagerly.
 """
 
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -290,13 +291,13 @@ async def upload_avatar(user: CurrentUser, db: DbDep,
                         file: UploadFile = File(...)) -> UserResponse:
     """Replace the signed-in user's profile picture."""
     try:
-        data = build_avatar(await file.read())
+        data = await asyncio.to_thread(build_avatar, await file.read())
     except UnsupportedFileError as exc:
         raise bad_request(str(exc)) from exc
 
     storage = get_storage()
     key = avatar_key(user["user_id"], data)
-    storage.save_bytes(key, data, "image/png")
+    await asyncio.to_thread(storage.save_bytes, key, data, "image/png")
     await db[Collections.USERS].update_one(
         {"user_id": user["user_id"]},
         {"$set": {"avatar_key": key, "updated_at": utcnow()}},

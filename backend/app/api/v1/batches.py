@@ -8,6 +8,7 @@ and holds the flow-level LLM output.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, Query, Response, UploadFile, status
@@ -111,9 +112,9 @@ async def upload_batch(
     except UnsupportedFileError as exc:
         raise bad_request(str(exc)) from exc
 
-    detected = count_pdf_pages(raw)
+    detected = await asyncio.to_thread(count_pdf_pages, raw)
     try:
-        pages = load_pdf_pages(raw)
+        pages = await asyncio.to_thread(load_pdf_pages, raw)
     except UnsupportedFileError as exc:
         raise bad_request(str(exc)) from exc
 
@@ -154,7 +155,8 @@ async def upload_batch(
         )
         key = storage.tenant_key(user["user_id"], "uploads", f"{asset.asset_id}.png")
         try:
-            asset.file_url = storage.save_bytes(key, encode_png(page), "image/png")
+            png = await asyncio.to_thread(encode_png, page)
+            asset.file_url = await asyncio.to_thread(storage.save_bytes, key, png, "image/png")
             asset.storage_key = key
         except Exception as exc:  # noqa: BLE001
             raise server_error("Failed to persist a batch screen", exc) from exc
@@ -415,7 +417,7 @@ async def download_flow_report(batch_id: str, user: CurrentUser, db: DbDep) -> R
         if not key:
             continue
         try:
-            heatmaps[screen.asset_id] = storage.read_bytes(key)
+            heatmaps[screen.asset_id] = await asyncio.to_thread(storage.read_bytes, key)
         except Exception as exc:  # noqa: BLE001 - report renders without it
             logger.warning("Could not read heatmap for %s: %s", screen.asset_id, exc)
 
@@ -428,7 +430,7 @@ async def download_flow_report(batch_id: str, user: CurrentUser, db: DbDep) -> R
     screens = [s.model_dump() for s in assembled.screens]
 
     try:
-        pdf = build_flow_report(payload, screens, heatmaps)
+        pdf = await asyncio.to_thread(build_flow_report, payload, screens, heatmaps)
     except Exception as exc:  # noqa: BLE001
         raise server_error("Flow PDF generation failed", exc) from exc
 

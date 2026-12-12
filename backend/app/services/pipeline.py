@@ -7,8 +7,11 @@ narrative in the UI.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
+import threading
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -64,6 +67,81 @@ def _encode_png(bgr: np.ndarray) -> bytes:
     return buf.tobytes()
 
 
+# Under DEV_MODE this pipeline runs inside the API process. Every step below is
+# synchronous CPU or network work, and run directly in the coroutine it froze
+# the event loop: while one visitor's design was analysed, every other request
+# -- including that visitor's own progress polls -- waited, for tens of
+# seconds once Cloudinary round-trips were added. The work now runs in worker
+# threads, and the model itself is serialised by this lock so a free-tier host
+# never holds two forward passes (and two copies of the activations) at once.
+_MODEL_LOCK = threading.Lock()
+
+
+def _decode_rgb(raw: bytes) -> Image.Image:
+    img = Image.open(io.BytesIO(raw))
+    img.load()
+    return img.convert("RGB")
+
+
+@dataclass
+class _ModelOutput:
+    tiles: list[Viewport]
+    saliency: np.ndarray
+    overlay_bgr: np.ndarray
+    inference_ms: int
+    per_viewport: list[ViewportScore]
+    theme: str
+
+
+def _run_model(img: Image.Image, device: str, asset_id: str) -> _ModelOutput:
+    with _MODEL_LOCK:
+        load_model(settings.MODEL_PATH)
+        tiles = slice_viewports(img, device)
+
+        # The checkpoint reads dark interfaces badly, so it is shown an inverted
+        # copy. Detected once for the whole page rather than per viewport, so a
+        # dark page cannot be scored under two different assumptions. Everything
+        # not produced by the model still uses the original pixels.
+        theme = detect_theme(img)
+        dark = theme == "dark"
+        if dark:
+            logger.info("Asset %s looks dark-themed (luma %.0f); inverting for inference",
+                        asset_id, mean_luminance(img))
+
+        if len(tiles) == 1:
+            out = predict_saliency_hires(for_model(img, dark))
+            # predict_saliency builds its overlay on whatever it was given, so on
+            # the dark path that would be the inverted copy. The heatmap the user
+            # sees must sit on the design they uploaded.
+            overlay_bgr = build_overlay(img, out.saliency) if dark else out.overlay_bgr
+            return _ModelOutput(tiles, out.saliency, overlay_bgr, out.inference_time_ms,
+                                [], theme)
+
+        # A scrolling page is scored one screen at a time, because nobody sees it
+        # all at once and the model cannot see it all at once either. Segmenting
+        # BEFORE inference is the whole point: the whole-page saliency map is
+        # derived from a sliver of the input, so there is no signal in it left to
+        # partition afterwards.
+        maps: list[tuple[Viewport, np.ndarray]] = []
+        per_viewport: list[ViewportScore] = []
+        inference_ms = 0
+        for vp in tiles:
+            vout = predict_saliency_hires(for_model(vp.image, dark))
+            inference_ms += vout.inference_time_ms
+            maps.append((vp, vout.saliency))
+            vm = analyse(vout.saliency, np.array(vp.image, dtype=np.uint8))
+            per_viewport.append(ViewportScore(
+                index=vp.index, top=vp.top, bottom=vp.bottom,
+                clarity_score=vm.clarity_score,
+                focus_index=vm.focus_index,
+                clutter_index=vm.clutter_index,
+            ))
+        saliency = stitch_saliency(maps, img.width, img.height)
+        logger.info("Segmented %s into %d %s viewports", asset_id, len(tiles), device)
+        return _ModelOutput(tiles, saliency, build_overlay(img, saliency), inference_ms,
+                            per_viewport, theme)
+
+
 async def run_inference_pipeline(db: AsyncIOMotorDatabase, task_id: str,
                                  asset_id: str, user_id: str,
                                  storage: StorageService | None = None) -> str | None:
@@ -85,68 +163,24 @@ async def run_inference_pipeline(db: AsyncIOMotorDatabase, task_id: str,
         if asset is None:
             raise FileNotFoundError(f"Asset {asset_id} no longer exists")
 
-        raw = storage.read_bytes(asset["storage_key"])
-        img = Image.open(io.BytesIO(raw))
-        img.load()
-        img = img.convert("RGB")
+        raw = await asyncio.to_thread(storage.read_bytes, asset["storage_key"])
+        img = await asyncio.to_thread(_decode_rgb, raw)
 
         # --- inference ---------------------------------------------------
         await _set_stage(db, task_id, STAGE_INFERENCE)
-        load_model(settings.MODEL_PATH)
-
         device = asset.get("viewport_device") or default_device(img.width, img.height)
-        tiles = slice_viewports(img, device)
+        model_out = await asyncio.to_thread(_run_model, img, device, asset_id)
+        tiles, saliency = model_out.tiles, model_out.saliency
+        overlay_bgr, inference_ms = model_out.overlay_bgr, model_out.inference_ms
+        per_viewport, theme = model_out.per_viewport, model_out.theme
         image_rgb = np.array(img, dtype=np.uint8)
-
-        # The checkpoint reads dark interfaces badly, so it is shown an inverted
-        # copy. Detected once for the whole page rather than per viewport, so a
-        # dark page cannot be scored under two different assumptions. Everything
-        # not produced by the model still uses the original pixels.
-        theme = detect_theme(img)
-        dark = theme == "dark"
-        if dark:
-            logger.info("Asset %s looks dark-themed (luma %.0f); inverting for inference",
-                        asset_id, mean_luminance(img))
-
-        if len(tiles) == 1:
-            out = predict_saliency_hires(for_model(img, dark))
-            saliency = out.saliency
-            # predict_saliency builds its overlay on whatever it was given, so on
-            # the dark path that would be the inverted copy. The heatmap the user
-            # sees must sit on the design they uploaded.
-            overlay_bgr = build_overlay(img, saliency) if dark else out.overlay_bgr
-            inference_ms = out.inference_time_ms
-            per_viewport: list[ViewportScore] = []
-        else:
-            # A scrolling page is scored one screen at a time, because nobody
-            # sees it all at once and the model cannot see it all at once
-            # either. Segmenting BEFORE inference is the whole point: the
-            # whole-page saliency map is derived from a sliver of the input, so
-            # there is no signal in it left to partition afterwards.
-            maps: list[tuple[Viewport, np.ndarray]] = []
-            per_viewport = []
-            inference_ms = 0
-            for vp in tiles:
-                vout = predict_saliency_hires(for_model(vp.image, dark))
-                inference_ms += vout.inference_time_ms
-                maps.append((vp, vout.saliency))
-                vm = analyse(vout.saliency, np.array(vp.image, dtype=np.uint8))
-                per_viewport.append(ViewportScore(
-                    index=vp.index, top=vp.top, bottom=vp.bottom,
-                    clarity_score=vm.clarity_score,
-                    focus_index=vm.focus_index,
-                    clutter_index=vm.clutter_index,
-                ))
-            saliency = stitch_saliency(maps, img.width, img.height)
-            overlay_bgr = build_overlay(img, saliency)
-            logger.info("Segmented %s into %d %s viewports", asset_id, len(tiles), device)
 
         # --- analytics ---------------------------------------------------
         await _set_stage(db, task_id, STAGE_ANALYTICS)
         # Focus Order, the replay and the region grid all come off the stitched
         # map, so their coordinates stay in the uploaded page's pixel space and
         # the numbered dots land where the user can see them.
-        metrics = analyse(saliency, image_rgb)
+        metrics = await asyncio.to_thread(analyse, saliency, image_rgb)
 
         aggregate = aggregate_scores(per_viewport) if per_viewport else None
         if aggregate is not None:
@@ -170,8 +204,10 @@ async def run_inference_pipeline(db: AsyncIOMotorDatabase, task_id: str,
         overlay_key = storage.tenant_key(user_id, "results", f"{asset_id}_heatmap.png")
         saliency_key = storage.tenant_key(user_id, "results", f"{asset_id}_saliency.npy")
 
-        heatmap_url = storage.save_bytes(overlay_key, _encode_png(overlay_bgr), "image/png")
-        saliency_url = storage.save_npy(saliency_key, saliency)
+        overlay_png = await asyncio.to_thread(_encode_png, overlay_bgr)
+        heatmap_url = await asyncio.to_thread(storage.save_bytes, overlay_key, overlay_png,
+                                              "image/png")
+        saliency_url = await asyncio.to_thread(storage.save_npy, saliency_key, saliency)
 
         result = HeatmapResult(
             result_id=new_id(),

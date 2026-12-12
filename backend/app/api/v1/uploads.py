@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, UploadFile, status
@@ -44,7 +45,7 @@ async def upload_mockup(
     raw = await file.read()
 
     try:
-        image, fmt = load_image(raw)
+        image, fmt = await asyncio.to_thread(load_image, raw)
     except UnsupportedFileError as exc:
         raise bad_request(str(exc)) from exc
 
@@ -102,7 +103,8 @@ async def upload_mockup(
     storage = get_storage()
     key = storage.tenant_key(user["user_id"], "uploads", f"{asset.asset_id}.png")
     try:
-        asset.file_url = storage.save_bytes(key, encode_png(image), "image/png")
+        png = await asyncio.to_thread(encode_png, image)
+        asset.file_url = await asyncio.to_thread(storage.save_bytes, key, png, "image/png")
         asset.storage_key = key
     except Exception as exc:  # noqa: BLE001
         raise server_error("Failed to persist upload", exc) from exc
@@ -113,7 +115,8 @@ async def upload_mockup(
     # load_image() deliberately rasterises page 1 only. Report the true page
     # count so the client can offer batch analysis rather than the user being
     # told a 12-screen PDF is fully analysed.
-    pages_detected = count_pdf_pages(raw) if fmt == AssetFormat.PDF else 1
+    pages_detected = (await asyncio.to_thread(count_pdf_pages, raw)
+                      if fmt == AssetFormat.PDF else 1)
     pages_detected = max(1, pages_detected)
     if pages_detected > 1:
         logger.info("Upload %s is a %d-page PDF; analysed page 1 only",

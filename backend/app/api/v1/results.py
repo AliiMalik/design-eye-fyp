@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
@@ -159,7 +160,7 @@ async def rerun_analysis(asset_id: str, background: BackgroundTasks,
     """Re-analyse a stored asset without a fresh upload (TC-13)."""
     asset = await get_owned_asset(db, asset_id, user["user_id"])
     storage = get_storage()
-    if not storage.exists(asset["storage_key"]):
+    if not await asyncio.to_thread(storage.exists, asset["storage_key"]):
         raise bad_request("The stored file for this asset is no longer available.")
 
     await db[Collections.MOCKUP_ASSETS].update_one(
@@ -190,7 +191,7 @@ async def download_report(asset_id: str, user: CurrentUser, db: DbDep) -> Respon
     try:
         key = (result.get("storage_keys") or {}).get("heatmap")
         if key:
-            heatmap_png = storage.read_bytes(key)
+            heatmap_png = await asyncio.to_thread(storage.read_bytes, key)
     except Exception as exc:  # noqa: BLE001 - report still renders without it
         logger.warning("Could not read heatmap for the PDF: %s", exc)
 
@@ -204,13 +205,13 @@ async def download_report(asset_id: str, user: CurrentUser, db: DbDep) -> Respon
     strip: bytes | None = None
     try:
         _, clip = await _scanpath_clip(asset_id, user["user_id"], db)
-        strip = filmstrip(clip, columns=2, rows=3)
+        strip = await asyncio.to_thread(filmstrip, clip, 2, 3)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Could not build the scanpath filmstrip: %s", exc)
 
     try:
-        pdf = build_result_report(asset, result, heatmap_png, suggestions,
-                                  (project or {}).get("title", ""), strip)
+        pdf = await asyncio.to_thread(build_result_report, asset, result, heatmap_png,
+                                      suggestions, (project or {}).get("title", ""), strip)
     except Exception as exc:  # noqa: BLE001
         raise server_error("PDF generation failed", exc) from exc
 
@@ -235,17 +236,20 @@ async def _scanpath_clip(asset_id: str, user_id: str, db):
 
     storage = get_storage()
     try:
-        raw = storage.read_bytes(asset["storage_key"])
+        raw = await asyncio.to_thread(storage.read_bytes, asset["storage_key"])
     except Exception as exc:  # noqa: BLE001
         raise bad_request("The stored image for this analysis is unavailable.") from exc
 
-    import io as _io
+    def _render():
+        import io as _io
 
-    from PIL import Image as _Image
+        from PIL import Image as _Image
 
-    image = _Image.open(_io.BytesIO(raw))
-    image.load()
-    return asset, build_clip(image.convert("RGB"), nodes)
+        image = _Image.open(_io.BytesIO(raw))
+        image.load()
+        return build_clip(image.convert("RGB"), nodes)
+
+    return asset, await asyncio.to_thread(_render)
 
 
 def _download_name(asset: dict, suffix: str) -> str:
@@ -259,7 +263,7 @@ async def download_scanpath_gif(asset_id: str, user: CurrentUser,
     """Looping animated GIF of the predicted viewing order."""
     asset, clip = await _scanpath_clip(asset_id, user["user_id"], db)
     try:
-        payload = encode_gif(clip)
+        payload = await asyncio.to_thread(encode_gif, clip)
     except Exception as exc:  # noqa: BLE001
         raise server_error("Scanpath GIF encoding failed", exc) from exc
 
@@ -276,7 +280,7 @@ async def download_scanpath_mp4(asset_id: str, user: CurrentUser,
     """H.264 MP4 of the same playback. Requires ffmpeg on the server."""
     asset, clip = await _scanpath_clip(asset_id, user["user_id"], db)
     try:
-        payload = encode_mp4(clip)
+        payload = await asyncio.to_thread(encode_mp4, clip)
     except FFmpegUnavailable as exc:
         # A missing encoder is a server capability gap, not a client mistake.
         raise HTTPException(status_code=503, detail=str(exc)) from exc
