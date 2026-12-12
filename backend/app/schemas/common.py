@@ -32,3 +32,8 @@ class Paginated(BaseModel, Generic[T]):
     @property
     def pages(self) -> int:
         return max(1, -(-self.total_count // self.limit))
+
+
+# Far beyond any real page, and small enough that (page - 1) * limit stays a
+# valid 64-bit skip. page=2**63 reached MongoDB as an overflowing skip -> 500.
+MAX_PAGE = 100_000

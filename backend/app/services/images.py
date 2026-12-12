@@ -171,6 +171,25 @@ def _rasterise_svg(data: bytes) -> Image.Image:
     return Image.open(io.BytesIO(png_bytes)).convert("RGB")
 
 
+LOCKED_PDF = ("This PDF is password-protected. Save a copy without the password "
+              "and upload that.")
+
+
+def _open_pdf(data: bytes):  # noqa: ANN202 - fitz.Document; fitz is imported lazily
+    """Open a PDF, turning every way it can be unreadable into a client error."""
+    import fitz
+
+    try:
+        doc = fitz.open(stream=data, filetype="pdf")
+    except Exception as exc:  # noqa: BLE001 - corrupt bytes are the client's problem
+        raise UnsupportedFileError(
+            f"The file could not be read as a PDF. Supported: {SUPPORTED_LABEL}.") from exc
+    if doc.needs_pass:  # every page call would raise "document closed or encrypted"
+        doc.close()
+        raise UnsupportedFileError(LOCKED_PDF)
+    return doc
+
+
 def _pdf_pixmap(page, preferred_dpi: float = PDF_RASTER_DPI,  # noqa: ANN001
                 pixel_budget: int | None = None) -> Image.Image:
     """Rasterise a PDF page at the highest DPI <= preferred that fits the limits.
@@ -210,14 +229,14 @@ def load_pdf_pages(data: bytes, limit: int = MAX_PDF_PAGES) -> list[Image.Image]
     """
     validate_size(data, AssetFormat.PDF)
     try:
-        import fitz  # PyMuPDF
+        import fitz  # noqa: F401 - PyMuPDF; fail early with a clear message
     except ImportError as exc:
         raise UnsupportedFileError(
             "PDF rasterisation is unavailable on this server. "
             "Export the screens as PNG and upload them individually."
         ) from exc
 
-    doc = fitz.open(stream=data, filetype="pdf")
+    doc = _open_pdf(data)
     try:
         if doc.page_count == 0:
             raise UnsupportedFileError("PDF contains no pages.")
@@ -248,14 +267,14 @@ def load_pdf_pages(data: bytes, limit: int = MAX_PDF_PAGES) -> list[Image.Image]
 
 def _rasterise_pdf(data: bytes) -> Image.Image:
     try:
-        import fitz  # PyMuPDF
+        import fitz  # noqa: F401 - PyMuPDF; fail early with a clear message
     except ImportError as exc:
         raise UnsupportedFileError(
             "PDF rasterisation is unavailable on this server. "
             "Export the mockup as PNG and upload that instead."
         ) from exc
 
-    doc = fitz.open(stream=data, filetype="pdf")
+    doc = _open_pdf(data)
     try:
         if doc.page_count == 0:
             raise UnsupportedFileError("PDF contains no pages.")

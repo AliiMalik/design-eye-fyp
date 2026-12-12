@@ -14,6 +14,7 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, File, Form, Query, Response, UploadFile, status
 
 from app.core.deps import CurrentUser, DbDep, get_owned_project, owned_or_403
+from app.core.downloads import attachment
 from app.core.errors import bad_request, server_error
 from app.db.mongo import Collections
 from app.models.domain import (
@@ -35,7 +36,7 @@ from app.schemas.analysis import (
     BatchUploadResponse,
     SuggestionItemSchema,
 )
-from app.schemas.common import MessageResponse
+from app.schemas.common import MAX_PAGE, MessageResponse
 from app.services.images import (
     MAX_PDF_PAGES,
     UnsupportedFileError,
@@ -240,7 +241,7 @@ async def _assemble(db, batch: dict) -> BatchResponse:
 
 @router.get("/batches", response_model=BatchListResponse)
 async def list_batches(user: CurrentUser, db: DbDep,
-                       page: int = Query(1, ge=1),
+                       page: int = Query(1, ge=1, le=MAX_PAGE),
                        limit: int = Query(20, ge=1, le=100)) -> BatchListResponse:
     query = {"user_id": user["user_id"]}
     total = await db[Collections.BATCHES].count_documents(query)
@@ -434,9 +435,7 @@ async def download_flow_report(batch_id: str, user: CurrentUser, db: DbDep) -> R
     except Exception as exc:  # noqa: BLE001
         raise server_error("Flow PDF generation failed", exc) from exc
 
-    name = assembled.source_filename.rsplit(".", 1)[0].replace(" ", "-")
-    return Response(
-        content=pdf, media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="designeye-flow-{name}.pdf"'},
-    )
+    name = assembled.source_filename.rsplit(".", 1)[0]
+    return Response(content=pdf, media_type="application/pdf",
+                    headers=attachment(f"designeye-flow-{name}", "pdf"))
 

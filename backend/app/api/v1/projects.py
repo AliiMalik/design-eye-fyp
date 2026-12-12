@@ -20,7 +20,7 @@ from app.schemas.analysis import (
     ProjectUpdate,
     ResultListItem,
 )
-from app.schemas.common import MessageResponse
+from app.schemas.common import MAX_PAGE, MessageResponse
 from app.services.cleanup import purge_assets
 
 router = APIRouter(tags=["projects"])
@@ -46,7 +46,7 @@ async def _decorate(db, project: dict) -> ProjectResponse:
 
 @router.get("/projects", response_model=ProjectListResponse)
 async def list_projects(user: CurrentUser, db: DbDep,
-                        page: int = Query(1, ge=1),
+                        page: int = Query(1, ge=1, le=MAX_PAGE),
                         limit: int = Query(20, ge=1, le=100)) -> ProjectListResponse:
     """Paginated project history for the signed-in user only."""
     query = {"user_id": user["user_id"]}

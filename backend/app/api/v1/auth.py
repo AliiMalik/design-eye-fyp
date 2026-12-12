@@ -52,7 +52,31 @@ from app.services.images import UnsupportedFileError
 from app.services.storage import StorageService, get_storage
 
 logger = logging.getLogger(__name__)
-limiter = Limiter(key_func=get_remote_address)
+
+
+def client_address(request: Request) -> str:
+    """The address to rate-limit: the caller as our own front end saw it.
+
+    In production the API sits behind Azure's front end, which APPENDS the
+    caller's address to X-Forwarded-For. Everything to its left was written by
+    the caller. Keying on the left-most entry (what uvicorn's proxy headers do)
+    let a script send a new fake address with every request and never be
+    limited. The right-most entry is the one the caller cannot choose. Azure
+    writes it as "ip:port"; the port changes per connection, so it is dropped.
+    """
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if settings.APP_ENV == "production" and forwarded:
+        last = forwarded.split(",")[-1].strip()
+        if last.startswith("["):  # [v6]:port
+            return last[1:].split("]", 1)[0]
+        if last.count(":") == 1:  # v4:port
+            return last.split(":", 1)[0]
+        if last:
+            return last
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=client_address)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 RESET_TOKEN_TTL_MINUTES = 30

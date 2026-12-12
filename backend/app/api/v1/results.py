@@ -13,6 +13,7 @@ from app.core.deps import (
     get_owned_asset,
     get_owned_task,
 )
+from app.core.downloads import attachment
 from app.core.errors import bad_request, not_found, server_error
 from app.db.mongo import Collections
 from app.schemas.analysis import (
@@ -25,7 +26,7 @@ from app.schemas.analysis import (
     StatusResponse,
     ViewportSchema,
 )
-from app.schemas.common import MessageResponse
+from app.schemas.common import MAX_PAGE, MessageResponse
 from app.services.analytics import FocusNodeData, scanpath_timeline
 from app.services.cleanup import purge_assets
 from app.services.jobs import enqueue_analysis
@@ -112,7 +113,7 @@ async def get_status(task_id: str, user: CurrentUser, db: DbDep) -> StatusRespon
 
 @router.get("/results", response_model=ResultListResponse)
 async def list_results(user: CurrentUser, db: DbDep,
-                       page: int = Query(1, ge=1),
+                       page: int = Query(1, ge=1, le=MAX_PAGE),
                        limit: int = Query(20, ge=1, le=100),
                        project_id: str | None = Query(default=None)
                        ) -> ResultListResponse:
@@ -215,11 +216,9 @@ async def download_report(asset_id: str, user: CurrentUser, db: DbDep) -> Respon
     except Exception as exc:  # noqa: BLE001
         raise server_error("PDF generation failed", exc) from exc
 
-    filename = f"designeye-{asset.get('original_filename', 'report')}.pdf".replace(" ", "-")
-    return Response(
-        content=pdf, media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    stem = (asset.get("original_filename") or "report").rsplit(".", 1)[0]
+    return Response(content=pdf, media_type="application/pdf",
+                    headers=attachment(f"designeye-{stem}", "pdf"))
 
 
 async def _scanpath_clip(asset_id: str, user_id: str, db):
@@ -252,9 +251,9 @@ async def _scanpath_clip(asset_id: str, user_id: str, db):
     return asset, await asyncio.to_thread(_render)
 
 
-def _download_name(asset: dict, suffix: str) -> str:
+def _download_headers(asset: dict, suffix: str) -> dict[str, str]:
     stem = (asset.get("original_filename") or "scanpath").rsplit(".", 1)[0]
-    return f"designeye-scanpath-{stem}.{suffix}".replace(" ", "-")
+    return attachment(f"designeye-scanpath-{stem}", suffix)
 
 
 @router.get("/results/{asset_id}/scanpath.gif")
@@ -268,9 +267,7 @@ async def download_scanpath_gif(asset_id: str, user: CurrentUser,
         raise server_error("Scanpath GIF encoding failed", exc) from exc
 
     return Response(
-        content=payload, media_type="image/gif",
-        headers={"Content-Disposition":
-                 f'attachment; filename="{_download_name(asset, "gif")}"'},
+        content=payload, media_type="image/gif", headers=_download_headers(asset, "gif"),
     )
 
 
@@ -288,7 +285,5 @@ async def download_scanpath_mp4(asset_id: str, user: CurrentUser,
         raise server_error("Scanpath MP4 encoding failed", exc) from exc
 
     return Response(
-        content=payload, media_type="video/mp4",
-        headers={"Content-Disposition":
-                 f'attachment; filename="{_download_name(asset, "mp4")}"'},
+        content=payload, media_type="video/mp4", headers=_download_headers(asset, "mp4"),
     )

@@ -457,7 +457,11 @@ def flows_and_ai(A: dict) -> None:
     check(f"suggestions survive a prompt-injection context ({time.time() - t0:.0f}s)",
           r.status_code == 200, (r.status_code, r.text[:120]))
     if r.status_code == 200:
-        info("LLM status", r.json().get("llm_status"))
+        # "unavailable" is a graceful failure, so the request itself still
+        # passes -- but the live site is meant to have real AI suggestions.
+        llm = r.json().get("llm_status")
+        check("suggestions really come from the AI provider (llm_status ok)",
+              llm == os.environ.get("EXPECT_LLM", "ok"), llm)
         rr = c.get(f"{API}/results/{aid}/report.pdf", headers=A["H"])
         check("PDF builds with those suggestions inside", rr.status_code == 200, rr.status_code)
     with ThreadPoolExecutor(4) as ex:

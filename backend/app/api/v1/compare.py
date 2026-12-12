@@ -13,6 +13,7 @@ from app.core.deps import (
     get_owned_asset,
     get_owned_comparison,
 )
+from app.core.downloads import attachment
 from app.core.errors import bad_request, not_found, server_error
 from app.db.mongo import Collections
 from app.models.domain import ABComparison
@@ -24,7 +25,7 @@ from app.schemas.analysis import (
     CompareRequest,
     FocusNodeSchema,
 )
-from app.schemas.common import MessageResponse
+from app.schemas.common import MAX_PAGE, MessageResponse
 from app.services.pdf import build_comparison_report
 from app.services.storage import get_storage
 
@@ -86,7 +87,7 @@ async def create_comparison(payload: CompareRequest, user: CurrentUser,
 
 @router.get("/compare", response_model=ComparisonListResponse)
 async def list_comparisons(user: CurrentUser, db: DbDep,
-                           page: int = Query(1, ge=1),
+                           page: int = Query(1, ge=1, le=MAX_PAGE),
                            limit: int = Query(20, ge=1, le=100)
                            ) -> ComparisonListResponse:
     query = {"user_id": user["user_id"]}
@@ -161,6 +162,5 @@ async def download_comparison_report(comparison_id: str, user: CurrentUser,
 
     return Response(
         content=pdf, media_type="application/pdf",
-        headers={"Content-Disposition":
-                 f'attachment; filename="designeye-comparison-{comparison_id[:8]}.pdf"'},
+        headers=attachment(f"designeye-comparison-{comparison_id[:8]}", "pdf"),
     )
