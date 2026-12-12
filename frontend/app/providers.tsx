@@ -3,8 +3,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { ThemeProvider } from "next-themes";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
+
+import { useAuthStore } from "@/lib/auth-store";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = useState(
@@ -18,6 +20,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
           },
         },
       }),
+  );
+
+  // Query keys are not per-user, so a cached dashboard, project list or the
+  // current comparison would otherwise be shown to whoever signs in next on the
+  // same browser -- exactly what happens on a shared laptop at a demo stand.
+  // Drop the whole cache whenever the signed-in user changes. A token refresh
+  // keeps the same user and leaves the cache alone.
+  useEffect(
+    () =>
+      useAuthStore.subscribe((state, prev) => {
+        if (state.user?.user_id !== prev.user?.user_id) client.clear();
+      }),
+    [client],
   );
 
   return (
