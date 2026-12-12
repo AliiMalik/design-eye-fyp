@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import logging
+from xml.sax.saxutils import escape
 from datetime import datetime, timezone
 from typing import Any
 
@@ -47,9 +48,19 @@ BASIS_LABEL = {
 }
 
 
+def _text(value: Any) -> str:
+    """User and LLM text, made safe for a ReportLab Paragraph.
+
+    Paragraph parses its input as markup. Unescaped, a file named "a<b.png"
+    fails the whole report, and one containing <img src="..."/> makes the
+    server fetch that address while building the PDF.
+    """
+    return escape(str(value or ""))
+
+
 def _basis(item: dict) -> str:
     raw = str(item.get("based_on", ""))
-    return BASIS_LABEL.get(raw, raw.replace("_", " ").capitalize())
+    return _text(BASIS_LABEL.get(raw, raw.replace("_", " ").capitalize()))
 
 
 def _styles() -> dict[str, ParagraphStyle]:
@@ -130,7 +141,7 @@ def _metric_table(rows: list[tuple[str, str]]) -> Table:
 def _header(story: list, st: dict, title: str, subtitle: str) -> None:
     story.append(Paragraph("DESIGNEYE &middot; PREDICTIVE ATTENTION REPORT", st["small"]))
     story.append(Spacer(1, 3))
-    story.append(Paragraph(title, st["title"]))
+    story.append(Paragraph(_text(title), st["title"]))
     story.append(Paragraph(subtitle, st["sub"]))
     story.append(Table([[""]], colWidths=[CONTENT_W], rowHeights=[1.2], style=TableStyle(
         [("BACKGROUND", (0, 0), (-1, -1), BRAND_INDIGO)])))
@@ -169,16 +180,16 @@ def _suggestions_block(story: list, st: dict, suggestions: dict[str, Any] | None
         return
 
     if suggestions.get("summary"):
-        story.append(Paragraph(suggestions["summary"], st["body"]))
+        story.append(Paragraph(_text(suggestions["summary"]), st["body"]))
         story.append(Spacer(1, 8))
 
     for i, item in enumerate(suggestions["items"], start=1):
-        sev = str(item.get("severity", "medium")).upper()
+        sev = _text(str(item.get("severity", "medium")).upper())
         story.append(Paragraph(
-            f"<b>{i}. {item.get('title', '')}</b> "
+            f"<b>{i}. {_text(item.get('title', ''))}</b> "
             f"<font color='#64748B' size='8'>[{sev} &middot; "
             f"{_basis(item)}]</font>", st["body"]))
-        story.append(Paragraph(item.get("detail", ""), st["body"]))
+        story.append(Paragraph(_text(item.get("detail", "")), st["body"]))
         story.append(Spacer(1, 7))
 
 
@@ -198,7 +209,7 @@ def build_result_report(asset: dict[str, Any], result: dict[str, Any],
 
     generated = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
     _header(story, st, asset.get("original_filename", "Untitled mockup"),
-            f"{project_title or 'Project'} &middot; generated {generated}")
+            f"{_text(project_title or 'Project')} &middot; generated {generated}")
 
     story.append(Paragraph("Predicted Attention Heatmap", st["h2"]))
     if heatmap_png:
@@ -307,7 +318,7 @@ def build_comparison_report(comparison: dict[str, Any], side_a: dict[str, Any],
         asset = side.get("asset", {})
         result = side.get("result", {})
         story.append(Paragraph(
-            f"{label} &mdash; {asset.get('original_filename', 'Untitled')}", st["h2"]))
+            f"{label} &mdash; {_text(asset.get('original_filename', 'Untitled'))}", st["h2"]))
         if png:
             img = _fit_image(png, CONTENT_W, 105 * mm)
             if img is not None:
@@ -357,7 +368,7 @@ def build_flow_report(batch: dict[str, Any], screens: list[dict[str, Any]],
 
     if batch.get("flow_summary"):
         story.append(Spacer(1, 10))
-        story.append(Paragraph(batch["flow_summary"], st["body"]))
+        story.append(Paragraph(_text(batch["flow_summary"]), st["body"]))
 
     # Clarity per screen, so the drop-off is visible at a glance.
     story.append(Paragraph("Clarity by screen", st["h2"]))
@@ -404,16 +415,16 @@ def build_flow_report(batch: dict[str, Any], screens: list[dict[str, Any]],
 
         if screen.get("headline"):
             story.append(Spacer(1, 8))
-            story.append(Paragraph(screen["headline"], st["body"]))
+            story.append(Paragraph(_text(screen["headline"]), st["body"]))
 
         for i, item in enumerate(screen.get("suggestions") or [], start=1):
-            sev = str(item.get("severity", "medium")).upper()
+            sev = _text(str(item.get("severity", "medium")).upper())
             story.append(Spacer(1, 6))
             story.append(Paragraph(
-                f"<b>{i}. {item.get('title', '')}</b> "
+                f"<b>{i}. {_text(item.get('title', ''))}</b> "
                 f"<font color='#64748B' size='8'>[{sev} &middot; "
                 f"{_basis(item)}]</font>", st["body"]))
-            story.append(Paragraph(item.get("detail", ""), st["body"]))
+            story.append(Paragraph(_text(item.get("detail", "")), st["body"]))
 
     doc.build(story)
     return buf.getvalue()
