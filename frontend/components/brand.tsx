@@ -89,7 +89,11 @@ export function ThemeToggle({ className }: { className?: string }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const isDark = resolvedTheme === "dark";
+  // The server cannot know the theme, so until mount this must render exactly
+  // what the server did. Reading resolvedTheme straight into aria-label made a
+  // reload in dark mode a hydration mismatch, and React keeps the server's
+  // attribute: the button kept announcing "Switch to dark theme" while dark.
+  const isDark = mounted && resolvedTheme === "dark";
 
   return (
     <button

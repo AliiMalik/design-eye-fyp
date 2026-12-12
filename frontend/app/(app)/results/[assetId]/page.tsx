@@ -24,7 +24,7 @@ import { Bezel } from "@/components/ui/bezel";
 import { Button } from "@/components/ui/button";
 import { Badge, Eyebrow, Reveal, Skeleton } from "@/components/ui/primitives";
 import { useDeleteResult, useResult, useRerun } from "@/hooks/use-api";
-import { API_URL, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { clarityBand, cn, formatRelative } from "@/lib/utils";
 
@@ -550,7 +550,7 @@ export default function ResultPage() {
 
       <p className="pb-4 text-center text-[11px] text-[var(--color-faint)]">
         Predictions estimate where viewers are likely to look. They are not a
-        substitute for testing with real users. · API {API_URL}
+        substitute for testing with real users.
       </p>
     </div>
   );
