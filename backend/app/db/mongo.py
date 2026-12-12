@@ -31,7 +31,7 @@ async def connect_to_mongo() -> AsyncIOMotorDatabase:
     global _client, _db
     if _db is not None:
         return _db
-    _client = AsyncIOMotorClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000)
+    _client = AsyncIOMotorClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000, tz_aware=True)
     _db = _client[settings.MONGODB_DB]
     logger.info("Connected to MongoDB db=%s", settings.MONGODB_DB)
     return _db

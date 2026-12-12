@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 async def _run(task_id: str, asset_id: str, user_id: str) -> str | None:
-    client = AsyncIOMotorClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000)
+    client = AsyncIOMotorClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000, tz_aware=True)
     try:
         db = client[settings.MONGODB_DB]
         return await run_inference_pipeline(db, task_id, asset_id, user_id)

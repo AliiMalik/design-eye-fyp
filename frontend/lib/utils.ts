@@ -16,8 +16,18 @@ export function clarityBand(score: number): {
   return { label: "Needs work", tone: "danger", hex: "#ef4444" };
 }
 
+/**
+ * Parse an API timestamp. The API stores UTC; a value without a zone suffix
+ * must still be read as UTC, not as the viewer's local time -- in Pakistan that
+ * mistake made every fresh analysis read "5h ago".
+ */
+export function parseApiDate(iso: string): Date {
+  const zoned = /(Z|[+-]\d{2}:?\d{2})$/.test(iso);
+  return new Date(zoned ? iso : `${iso}Z`);
+}
+
 export function formatRelative(iso: string): string {
-  const then = new Date(iso).getTime();
+  const then = parseApiDate(iso).getTime();
   if (Number.isNaN(then)) return "";
   const diff = Date.now() - then;
   const mins = Math.round(diff / 60000);
@@ -27,7 +37,7 @@ export function formatRelative(iso: string): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
   if (days < 30) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, {
+  return parseApiDate(iso).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -35,7 +45,7 @@ export function formatRelative(iso: string): string {
 }
 
 export function formatDate(iso: string): string {
-  const d = new Date(iso);
+  const d = parseApiDate(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString(undefined, {
     month: "short",
