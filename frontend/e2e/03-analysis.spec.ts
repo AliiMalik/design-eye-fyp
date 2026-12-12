@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  API_URL,
   acceptNextConfirm,
+  apiToken,
   fixture,
   loginViaUi,
   registerViaApi,
@@ -78,8 +80,13 @@ test.describe.serial("single-design analysis", () => {
   });
 
   test("a dark design is detected and compensated", async () => {
-    await uploadAndWaitForResult(page, "dashboard-dark.png");
-    await expect(page.getByText(/This is a dark design/)).toBeVisible();
+    const darkId = await uploadAndWaitForResult(page, "dashboard-dark.png");
+    // The page no longer explains this, so read the recorded theme from the API.
+    const token = await apiToken(page.request, user);
+    const res = await page.request.get(`${API_URL}/results/${darkId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(((await res.json()) as { ui_theme: string }).ui_theme).toBe("dark");
   });
 
   test("a long page is scored one screen at a time", async () => {

@@ -42,7 +42,11 @@ test.describe("public site", () => {
 
   test("dark theme toggle works and survives a reload", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Switch to dark theme" }).click();
+    const toggle = page.getByRole("button", { name: "Switch to dark theme" });
+    // The icon only renders once React has hydrated; a click before that lands
+    // on server HTML with no handler attached.
+    await expect(toggle.locator("svg")).toBeVisible();
+    await toggle.click();
     await expect(page.locator("html")).toHaveClass(/dark/);
     await page.reload();
     await expect(page.locator("html")).toHaveClass(/dark/);
