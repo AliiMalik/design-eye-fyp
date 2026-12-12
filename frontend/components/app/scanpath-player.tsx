@@ -81,10 +81,12 @@ export function ScanpathPlayer({
     }
     const tick = (now: number) => {
       if (last.current !== null) {
-        setElapsed((prev) => {
-          const next = prev + (now - last.current!) * speed;
-          return next >= runtime ? runtime : next;
-        });
+        // Work the step out NOW. The updater runs later, during render, by
+        // which time last.current already holds a newer frame's timestamp --
+        // reading it in there gave zero or negative steps, and a negative
+        // clock crashed the player on the live site.
+        const step = Math.max(0, (now - last.current) * speed);
+        setElapsed((prev) => Math.min(runtime, prev + step));
       }
       last.current = now;
       frame.current = requestAnimationFrame(tick);
@@ -108,6 +110,8 @@ export function ScanpathPlayer({
     for (let i = 0; i < steps.length; i += 1) {
       const step = steps[i];
       if (elapsed < step.start_ms) {
+        // Before the first fixation there is no previous point to travel from.
+        if (i === 0) return { x: step.x, y: step.y, reached: 0 };
         const prev = steps[i - 1];
         const span = Math.max(1, step.start_ms - prev.end_ms);
         const t = Math.min(1, Math.max(0, (elapsed - prev.end_ms) / span));
