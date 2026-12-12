@@ -19,6 +19,7 @@ from app.config import settings
 from app.db.indexes import ensure_indexes
 from app.db.mongo import close_mongo_connection, connect_to_mongo
 from app.ml.inference import get_model_meta, load_model
+from app.services.recovery import fail_interrupted_analyses
 
 logging.basicConfig(
     level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
@@ -39,6 +40,8 @@ async def lifespan(app: FastAPI):
     try:
         db = await connect_to_mongo()
         await ensure_indexes(db)
+        if settings.DEV_MODE:
+            await fail_interrupted_analyses(db)
     except Exception as exc:  # noqa: BLE001 - surface via /health, do not crash
         logger.error("MongoDB unavailable at startup: %s", exc)
 
@@ -59,6 +62,9 @@ async def lifespan(app: FastAPI):
     logger.info("Shutdown complete")
 
 
+# The interactive docs list every endpoint. Useful locally, not for the public.
+_DOCS = settings.APP_ENV != "production"
+
 app = FastAPI(
     title="DesignEye API",
     description=(
@@ -68,9 +74,9 @@ app = FastAPI(
     ),
     version=settings.APP_VERSION,
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    docs_url="/docs" if _DOCS else None,
+    redoc_url="/redoc" if _DOCS else None,
+    openapi_url="/openapi.json" if _DOCS else None,
 )
 
 app.state.limiter = limiter
