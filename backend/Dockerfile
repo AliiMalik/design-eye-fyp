@@ -44,7 +44,12 @@ RUN mkdir -p /app/storage
 
 EXPOSE 8000
 
+# Hosting platforms choose the port through $PORT (Hugging Face Spaces, Render,
+# Cloud Run); docker compose leaves it unset and gets 8000.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=5 \
-  CMD curl -fsS http://localhost:8000/health || exit 1
+  CMD curl -fsS "http://localhost:${PORT:-8000}/health" || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers: behind a platform's HTTPS proxy every request otherwise
+# arrives from the proxy's address, so the per-IP login limit would be shared
+# by every visitor at once.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

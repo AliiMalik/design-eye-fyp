@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -87,7 +87,18 @@ class Settings(BaseSettings):
     EXPOSE_RESET_TOKEN: bool = False
 
     # --- rate limiting ---
-    AUTH_RATE_LIMIT: str = "10/minute"
+    # Counted per client IP. At an event every visitor shares the venue's Wi-Fi
+    # address, so 10/minute locked a stand full of people out of sign-up after
+    # the tenth registration. 30 still stops password guessing cold.
+    AUTH_RATE_LIMIT: str = "30/minute"
+
+    @model_validator(mode="after")
+    def _real_secret_in_production(self) -> "Settings":
+        # Every token is signed with this. Left at the placeholder on a public
+        # host, anyone who has read this file can mint a session for any user.
+        if self.APP_ENV == "production" and self.JWT_SECRET == "change-me-in-production":
+            raise ValueError("Set JWT_SECRET to a long random value before running in production.")
+        return self
 
     @field_validator("STORAGE_BACKEND")
     @classmethod
