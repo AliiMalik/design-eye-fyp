@@ -90,6 +90,18 @@ check("accepted", res.ok === true);
 check("token stored", store.token === "site-token", String(store.token));
 check("user stored", store.user?.email === "ali@designeye.dev");
 check("server address stored", store.apiBase === "https://api.example.com/api/v1", store.apiBase);
+check("no website address invented without a sender", !("webBase" in store));
+
+store = {};
+res = await new Promise((resolve) => external(
+  { type: "CONNECT", token: "t", user: { email: "a@b.com" } },
+  { origin: "https://designeye.example.app" }, resolve));
+check("website address learned from the sender", store.webBase === "https://designeye.example.app",
+      String(store.webBase));
+store = {};
+await new Promise((resolve) => external(
+  { type: "CONNECT", token: "t" }, { origin: "chrome-extension://abc" }, resolve));
+check("a non-web sender origin is ignored", !("webBase" in store));
 
 console.log("\n5. CONNECT refuses nonsense");
 store = { token: "keep-me" };

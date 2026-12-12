@@ -105,6 +105,8 @@ $("login").addEventListener("submit", async (e) => {
 $("saveApi").addEventListener("click", async () => {
   const value = $("apiBase").value.trim().replace(/\/+$/, "");
   await chrome.storage.local.set({ apiBase: value || DEFAULT_API });
+  // A hand-typed server may not belong to the website that connected us last.
+  await chrome.storage.local.remove("webBase");
   $("saveApi").textContent = "Saved";
   setTimeout(() => { $("saveApi").textContent = "Save"; }, 1400);
 });
@@ -287,8 +289,10 @@ async function renderResult(data) {
   $("savedTo").textContent = site ? `Saved to your “${site}” project.` : "";
   $("savedTo").hidden = !site;
 
-  const { apiBase } = await chrome.storage.local.get("apiBase");
-  const web = (apiBase || DEFAULT_API)
+  const { apiBase, webBase } = await chrome.storage.local.get(["apiBase", "webBase"]);
+  // Prefer the website address learned when the site connected us; guessing it
+  // from the API address only works on localhost (:8000 -> :3000).
+  const web = webBase || (apiBase || DEFAULT_API)
     .replace(/\/api\/v1$/, "")
     .replace(/:8000$/, ":3000");
   $("openFull").href = `${web}/results/${result.asset_id}`;

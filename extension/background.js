@@ -198,7 +198,7 @@ async function analyseImage({ dataUrl, filename }) {
  * Only origins listed under externally_connectable in the manifest can reach
  * this, which is what makes accepting a token here safe.
  */
-chrome.runtime.onMessageExternal.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
   const run = async () => {
     switch (msg?.type) {
       case "PING": {
@@ -216,10 +216,16 @@ chrome.runtime.onMessageExternal.addListener((msg, _sender, sendResponse) => {
         // extension and the web app drifting onto different accounts, which
         // produced a baffling "belongs to another account" further downstream.
         if (!msg.token) throw new Error("No session was supplied.");
+        // The site's own address, as Chrome reports it (only origins listed in
+        // externally_connectable get here). Deployed, the API and the website
+        // live on different domains, so "open the full result" cannot be
+        // derived from the API address the way it can on localhost.
+        const webBase = /^https?:\/\//.test(sender?.origin || "") ? sender.origin : null;
         await chrome.storage.local.set({
           token: msg.token,
           user: msg.user || null,
           ...(msg.apiBase ? { apiBase: msg.apiBase } : {}),
+          ...(webBase ? { webBase } : {}),
         });
         return { ok: true, email: msg.user?.email || null };
       }
