@@ -5,6 +5,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
+# glibc keeps memory that analysis threads free instead of handing it back, so
+# the process only ever grows. Measured with 12 simultaneous visitors on a
+# 2-CPU / 3 GB container: peak 2.6 GB -> 1.9 GB, and 2.0 GB still held after
+# the rush -> 390 MB. Large arrays now come from mmap and are released on free.
+ENV MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=65536 \
+    MALLOC_TRIM_THRESHOLD_=65536
+
 WORKDIR /app
 
 # System libraries required by opencv-headless, cairosvg (SVG), and PyMuPDF (PDF).
