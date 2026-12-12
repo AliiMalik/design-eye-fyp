@@ -4,7 +4,9 @@
  * focus moves — anything that must survive that has to run here.
  */
 
-const DEFAULT_API = "http://localhost:8000/api/v1";
+// The live service. A local stack is reached by connecting from the local
+// website (it sends its own address) or by typing it into the popup.
+const DEFAULT_API = "https://designeye-api.azurewebsites.net/api/v1";
 
 // captureVisibleTab is rate limited by Chrome. Full-page capture takes one shot
 // per scroll position, so the gap below is the difference between a clean

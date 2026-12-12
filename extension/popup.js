@@ -1,4 +1,5 @@
-const DEFAULT_API = "http://localhost:8000/api/v1";
+const DEFAULT_API = "https://designeye-api.azurewebsites.net/api/v1";
+const DEFAULT_WEB = "https://design-eye-fyp.vercel.app";
 
 const $ = (id) => document.getElementById(id);
 const views = ["auth", "ready", "working", "result"];
@@ -292,9 +293,10 @@ async function renderResult(data) {
   const { apiBase, webBase } = await chrome.storage.local.get(["apiBase", "webBase"]);
   // Prefer the website address learned when the site connected us; guessing it
   // from the API address only works on localhost (:8000 -> :3000).
-  const web = webBase || (apiBase || DEFAULT_API)
-    .replace(/\/api\/v1$/, "")
-    .replace(/:8000$/, ":3000");
+  const api = apiBase || DEFAULT_API;
+  const web = webBase || (api === DEFAULT_API
+    ? DEFAULT_WEB
+    : api.replace(/\/api\/v1$/, "").replace(/:8000$/, ":3000"));
   $("openFull").href = `${web}/results/${result.asset_id}`;
 
   show("result");

@@ -119,7 +119,7 @@ await sandbox.boot();
 await settle();
 check("shows the sign-in view", visible().join() === "auth", visible().join() || "nothing visible");
 check("sign-out is hidden", els.signout.hidden === true);
-check("api field is prefilled", els.apiBase.value.includes("localhost:8000"), els.apiBase.value);
+check("api field is prefilled", els.apiBase.value.includes("designeye-api.azurewebsites.net"), els.apiBase.value);
 
 // --- 2. boot signed in ----------------------------------------------------
 console.log("\n2. boot with a stored token");
