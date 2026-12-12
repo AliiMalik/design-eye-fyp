@@ -634,3 +634,37 @@ Details that matter:
 ~250ms each this is well inside the 30s budget of TC-06.
 
 Covered by `tests/test_aspect_resolution.py` (9 tests).
+
+## 22. Upload pixel budget (hardening for the public deployment)
+
+**What changed.** An upload's dimensions are now checked from its header,
+before a byte is decoded, and anything over 80 megapixels is refused. A design
+over 16 megapixels is scaled down, aspect kept, before analysis. SVGs are
+measured before cairo allocates a canvas and rendered at the largest scale up to
+2x that fits. PDF pages are drawn at the highest DPI up to 150 that fits, and a
+flow's pages share one 60-megapixel budget because they are all held in memory
+together. The heatmap overlay is blended in bands of 512 rows.
+
+**Why.** The 10 MB / 20 MB upload limits bound the file, not the image inside
+it. Measured in a container capped at the live host's memory, each of these was
+killed for running out of memory:
+
+| Upload | File size | What it decodes to |
+|---|---|---|
+| PNG declaring 14000x14000 | 587 KB | 588 MB of pixels, before the size check ran |
+| PNG at 7999x24000 (inside the old limits) | 592 KB | 576 MB |
+| Full-page export at 1280x30000 (inside the old limits) | 150 KB | killed mid-analysis |
+| PDF with one 200-inch page | 1 KB | a 2.7 GB pixmap at 150 DPI |
+
+The whole-frame overlay blend cost about 70 bytes a pixel in float32
+temporaries, 1.1 GB for a 16 MP page; banded, it peaks at 312 MB for the same
+page.
+
+**What it does not change.** Designs under 16 MP -- every calibration sample,
+every fixture, and any ordinary screen up to 2880x1800 at 2x -- are analysed
+exactly as before. The banded overlay is byte-identical to the whole-frame one
+(checked on 12 shapes, including resized and out-of-range saliency maps). A
+scaled-down design's heatmap and coordinates are in the scaled image's pixel
+space, which is the image the result page shows.
+
+Covered by `tests/test_image_limits.py` and `tests/test_pdf_markup.py`.

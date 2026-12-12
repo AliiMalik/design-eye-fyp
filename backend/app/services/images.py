@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 
 from PIL import Image
 
@@ -25,7 +26,14 @@ PDF_RASTER_DPI = 150
 # A Figma "export frames to PDF" can carry dozens of screens. Cap the fan-out so
 # one upload cannot pin a worker for minutes.
 MAX_PDF_PAGES = 30
-Image.MAX_IMAGE_PIXELS = 200_000_000  # guard against decompression bombs
+# Every page of a flow is held in memory together before any is stored, so the
+# pages share one budget: 30 screens at the single-design limit would be 1.4 GB.
+FLOW_PIXEL_BUDGET = 60_000_000
+# Pillow's own bomb guard, kept as a backstop. The real limit is
+# settings.MAX_DECODE_PIXELS, checked from the header before decoding.
+Image.MAX_IMAGE_PIXELS = 200_000_000
+# PyMuPDF's native unit: PDF pages are measured in points, 72 to the inch.
+_PDF_POINTS_PER_INCH = 72.0
 
 
 class UnsupportedFileError(ValueError):
@@ -79,16 +87,103 @@ def validate_size(data: bytes, fmt: AssetFormat | None = None) -> None:
         raise UnsupportedFileError(f"File size exceeds {limit_mb}MB limit.")
 
 
+def _check_dimensions(width: int, height: int) -> None:
+    """Refuse a design we cannot analyse. Cheap: callers use header sizes."""
+    if min(width, height) > settings.MAX_IMAGE_LONG_SIDE:
+        raise UnsupportedFileError(
+            f"This design is {width}x{height}, which is too big to "
+            f"analyse. Its shorter side needs to be under "
+            f"{settings.MAX_IMAGE_LONG_SIDE}px."
+        )
+    if max(width, height) > settings.MAX_SCROLL_LONG_SIDE:
+        raise UnsupportedFileError(
+            f"This design is {width}x{height}, which is longer than we "
+            f"can analyse. Split it up, or keep the longer side under "
+            f"{settings.MAX_SCROLL_LONG_SIDE}px."
+        )
+    if width * height > settings.MAX_DECODE_PIXELS:
+        raise UnsupportedFileError(
+            f"This design is {width}x{height} ({width * height / 1e6:.0f} megapixels), "
+            f"which is too big to analyse. Keep it under "
+            f"{settings.MAX_DECODE_PIXELS // 1_000_000} megapixels -- exporting at 1x "
+            f"usually does it."
+        )
+    if width < 16 or height < 16:
+        raise UnsupportedFileError("Image is too small to analyse (minimum 16x16).")
+
+
+def _fit_scale(width: float, height: float, preferred: float,
+               pixel_budget: int | None = None) -> float:
+    """The largest scale <= preferred that keeps a render inside every limit."""
+    if width <= 0 or height <= 0:
+        return preferred
+    budget = min(pixel_budget or settings.MAX_ANALYSIS_PIXELS, settings.MAX_ANALYSIS_PIXELS)
+    return min(
+        preferred,
+        math.sqrt(budget / (width * height)),
+        settings.MAX_IMAGE_LONG_SIDE / min(width, height),
+        settings.MAX_SCROLL_LONG_SIDE / max(width, height),
+    )
+
+
+def _within_analysis_budget(img: Image.Image) -> Image.Image:
+    """Scale a decoded design down, aspect kept, so analysis fits in memory."""
+    scale = _fit_scale(img.width, img.height, 1.0)
+    if scale >= 1.0:
+        return img
+    size = (max(16, round(img.width * scale)), max(16, round(img.height * scale)))
+    logger.info("Scaling %sx%s down to %sx%s for analysis", img.width, img.height, *size)
+    return img.resize(size, Image.LANCZOS, reducing_gap=3.0)
+
+
+class _SvgMeasured(Exception):
+    def __init__(self, width: float, height: float) -> None:
+        super().__init__()
+        self.width, self.height = width, height
+
+
 def _rasterise_svg(data: bytes) -> Image.Image:
     try:
         import cairosvg
+        from cairosvg.surface import PNGSurface
     except (ImportError, OSError) as exc:  # cairo native libs may be absent
         raise UnsupportedFileError(
             "SVG rasterisation is unavailable on this server. "
             "Export the mockup as PNG and upload that instead."
         ) from exc
-    png_bytes = cairosvg.svg2png(bytestring=data, scale=SVG_RASTER_SCALE)
+
+    # cairosvg allocates the whole canvas before drawing, from sizes the file
+    # declares. Ask it for the size first -- the surface hook fires before any
+    # allocation -- so a few bytes declaring 15000x15000 never reach cairo.
+    class _Measure(PNGSurface):
+        def _create_surface(self, width: float, height: float):  # noqa: ANN202
+            raise _SvgMeasured(width, height)
+
+    try:
+        _Measure.convert(bytestring=data, scale=1)
+    except _SvgMeasured as size:
+        width, height = size.width, size.height
+    else:  # pragma: no cover - convert always creates a surface
+        raise UnsupportedFileError("The SVG has no size.")
+    _check_dimensions(math.ceil(width), math.ceil(height))
+    scale = _fit_scale(width, height, SVG_RASTER_SCALE)
+    png_bytes = cairosvg.svg2png(bytestring=data, scale=scale)
     return Image.open(io.BytesIO(png_bytes)).convert("RGB")
+
+
+def _pdf_pixmap(page, preferred_dpi: float = PDF_RASTER_DPI,  # noqa: ANN001
+                pixel_budget: int | None = None) -> Image.Image:
+    """Rasterise a PDF page at the highest DPI <= preferred that fits the limits.
+
+    Pages are vector, so a huge one is simply drawn smaller. A 200-inch page
+    at 150 DPI would have been a 2.7 GB pixmap.
+    """
+    rect = page.rect
+    width_in = rect.width / _PDF_POINTS_PER_INCH
+    height_in = rect.height / _PDF_POINTS_PER_INCH
+    dpi = _fit_scale(width_in, height_in, preferred_dpi, pixel_budget)
+    pix = page.get_pixmap(dpi=max(1, int(dpi)))
+    return Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
 
 
 def count_pdf_pages(data: bytes) -> int:
@@ -128,9 +223,10 @@ def load_pdf_pages(data: bytes, limit: int = MAX_PDF_PAGES) -> list[Image.Image]
             raise UnsupportedFileError("PDF contains no pages.")
 
         pages: list[Image.Image] = []
-        for index in range(min(doc.page_count, limit)):
-            pix = doc.load_page(index).get_pixmap(dpi=PDF_RASTER_DPI)
-            page = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+        count = min(doc.page_count, limit)
+        per_page = FLOW_PIXEL_BUDGET // max(1, count)
+        for index in range(count):
+            page = _pdf_pixmap(doc.load_page(index), pixel_budget=per_page)
 
             long_side = max(page.size)
             if long_side > settings.MAX_IMAGE_LONG_SIDE:
@@ -163,9 +259,7 @@ def _rasterise_pdf(data: bytes) -> Image.Image:
     try:
         if doc.page_count == 0:
             raise UnsupportedFileError("PDF contains no pages.")
-        page = doc.load_page(0)
-        pix = page.get_pixmap(dpi=PDF_RASTER_DPI)
-        return Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+        return _pdf_pixmap(doc.load_page(0))
     finally:
         doc.close()
 
@@ -190,6 +284,11 @@ def load_image(data: bytes, fmt: AssetFormat | None = None) -> tuple[Image.Image
             img = _rasterise_pdf(data)
         else:
             img = Image.open(io.BytesIO(data))
+            # Opening reads only the header. Refuse oversized designs here,
+            # before decoding allocates the full bitmap.
+            _check_dimensions(*img.size)
+            if fmt == AssetFormat.JPEG and img.width * img.height > settings.MAX_ANALYSIS_PIXELS:
+                img.draft("RGB", (img.width // 2, img.height // 2))  # decode at reduced scale
             img.load()
             img = img.convert("RGB")
     except UnsupportedFileError:
@@ -202,22 +301,8 @@ def load_image(data: bytes, fmt: AssetFormat | None = None) -> tuple[Image.Image
 
     # Width and length are bounded separately. A scrolling page is legitimately
     # very long, so only its narrow axis is held to the ordinary limit.
-    if min(img.size) > settings.MAX_IMAGE_LONG_SIDE:
-        raise UnsupportedFileError(
-            f"This design is {img.width}x{img.height}, which is too big to "
-            f"analyse. Its shorter side needs to be under "
-            f"{settings.MAX_IMAGE_LONG_SIDE}px."
-        )
-    if max(img.size) > settings.MAX_SCROLL_LONG_SIDE:
-        raise UnsupportedFileError(
-            f"This design is {img.width}x{img.height}, which is longer than we "
-            f"can analyse. Split it up, or keep the longer side under "
-            f"{settings.MAX_SCROLL_LONG_SIDE}px."
-        )
-    if img.width < 16 or img.height < 16:
-        raise UnsupportedFileError("Image is too small to analyse (minimum 16x16).")
-
-    return img, fmt
+    _check_dimensions(*img.size)
+    return _within_analysis_budget(img), fmt
 
 
 def encode_png(img: Image.Image) -> bytes:

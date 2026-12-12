@@ -63,8 +63,16 @@ class Settings(BaseSettings):
     # rejected exactly the uploads viewport segmentation exists to handle, and it
     # was a poor proxy for cost anyway: 900x13650 is 12M pixels, while the
     # permitted 8000x8000 is 64M. The short side and the total pixel count
-    # (Image.MAX_IMAGE_PIXELS) are the limits that actually bound the work.
+    # are the limits that actually bound the work.
     MAX_SCROLL_LONG_SIDE: int = 30000
+    # Memory, measured in a container capped at the live host's 1.75 GB: a
+    # 587 KB PNG declaring 14000x14000 was OOM-killed while decoding, and an
+    # in-limits 1280x30000 page was killed mid-analysis. Anything over
+    # MAX_DECODE_PIXELS is refused from its header, before a byte is decoded;
+    # anything over MAX_ANALYSIS_PIXELS is scaled down (aspect kept) so long
+    # pages still work.
+    MAX_DECODE_PIXELS: int = 80_000_000
+    MAX_ANALYSIS_PIXELS: int = 16_000_000
 
     # --- llm ---
     LLM_PROVIDER: str = "mock"

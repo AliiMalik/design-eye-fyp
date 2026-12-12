@@ -263,6 +263,20 @@ def build_overlay(img: Image.Image, saliency: np.ndarray,
             interpolation=cv2.INTER_CUBIC,
         )
 
+    # Blended a band of rows at a time. Every step is per-pixel, so the result
+    # is identical, but the float32 temporaries are sized to the band, not the
+    # page: whole-frame they cost ~70 bytes a pixel, 1.1 GB for a 16 MP page.
+    out = np.empty_like(base_bgr)
+    for top in range(0, base_bgr.shape[0], _OVERLAY_BAND_ROWS):
+        rows = slice(top, top + _OVERLAY_BAND_ROWS)
+        out[rows] = _blend(base_bgr[rows], saliency[rows], alpha)
+    return out
+
+
+_OVERLAY_BAND_ROWS = 512
+
+
+def _blend(base_bgr: np.ndarray, saliency: np.ndarray, alpha: float) -> np.ndarray:
     heat_u8 = np.clip(saliency * 255.0, 0, 255).astype(np.uint8)
     heat_bgr = cv2.applyColorMap(heat_u8, cv2.COLORMAP_JET).astype(np.float32)
 
