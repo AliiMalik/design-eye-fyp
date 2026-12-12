@@ -3,3 +3,5 @@ node_modules
 .git
 .env*.local
 npm-debug.log
+e2e-report
+e2e-results
