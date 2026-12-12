@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Lock, Monitor, Moon, Palette, ShieldCheck, Sun, User } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -58,6 +59,8 @@ export default function SettingsPage() {
   const { data: me } = useMe();
   const applyUser = useApplyUser();
   const storedUser = useAuthStore((s) => s.user);
+  const clearSession = useAuthStore((s) => s.clear);
+  const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -92,7 +95,12 @@ export default function SettingsPage() {
         new_password: values.new_password,
       });
       passwordForm.reset();
-      toast.success("Password updated.");
+      // The server revokes every session issued before the change, this one
+      // included, so carrying on here would only fail on the next click. Say
+      // so, and start the new session deliberately.
+      clearSession();
+      toast.success("Password updated. Log in again with your new password.");
+      router.push("/login");
     } catch (error) {
       toast.error(apiErrorMessage(error, "Could not update your password."));
     }
