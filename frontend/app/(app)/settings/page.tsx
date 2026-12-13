@@ -131,7 +131,7 @@ export default function SettingsPage() {
             </p>
 
             <div className="mt-6 flex items-start gap-4 rounded-2xl bg-[var(--color-surface-2)] p-5 ring-1 ring-[var(--color-hairline)]">
-              <AvatarPicker user={user ?? null}>
+              <AvatarPicker user={user ?? null} className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold">
                   {user?.display_name ?? "Designer"}
                 </p>
