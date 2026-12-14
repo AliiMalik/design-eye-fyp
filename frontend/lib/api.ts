@@ -41,12 +41,48 @@ const NO_REFRESH_ROUTES = [
   "/auth/reset-password",
 ];
 
+/** sessionStorage key the login page reads to say why the visitor is there. */
+export const SESSION_EXPIRED_FLAG = "designeye-session-expired";
+
 /** Queue concurrent 401s behind a single refresh so we mint one token, not N. */
 let refreshing: Promise<string | null> | null = null;
 
+/**
+ * True when the server has refused the refresh token itself. Anything else --
+ * no connection, a timeout, a rate limit, a 5xx -- says nothing about the
+ * session, and signing someone out on flaky venue Wi-Fi would cost them their
+ * place for no security benefit.
+ */
+function sessionIsOver(error: unknown): boolean {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/**
+ * Drops the stored tokens: a dead access token left in storage would let the
+ * auth guard wave the next page through. Emptying the store IS the redirect --
+ * every signed-in page sits behind AuthGuard, which answers it with a
+ * client-side move to /login. A second, hard navigation here used to race that
+ * one; WebKit cancelled whichever lost mid-load. The flag is written first so
+ * the login page can say why, whichever way the visitor arrives.
+ */
+function endSession(): void {
+  if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+    window.sessionStorage.setItem(SESSION_EXPIRED_FLAG, "1");
+  }
+  useAuthStore.getState().clear();
+}
+
+/**
+ * Resolves to a fresh access token, or null once the session is over. Rejects
+ * when the refresh could not be attempted, which leaves the session as it was.
+ */
 async function refreshAccessToken(): Promise<string | null> {
   const { refreshToken } = authSnapshot();
-  if (!refreshToken) return null;
+  if (!refreshToken) {
+    endSession();
+    return null;
+  }
   try {
     const { data } = await axios.post<AccessTokenResponse>(
       `${API_URL}/auth/refresh`,
@@ -55,8 +91,9 @@ async function refreshAccessToken(): Promise<string | null> {
     );
     useAuthStore.getState().setAccessToken(data.access_token);
     return data.access_token;
-  } catch {
-    useAuthStore.getState().clear();
+  } catch (error) {
+    if (!sessionIsOver(error)) throw error;
+    endSession();
     return null;
   }
 }
@@ -84,13 +121,14 @@ api.interceptors.response.use(
       refreshing = null;
     });
 
-    const token = await refreshing;
-    if (!token) {
-      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-        window.location.href = "/login?expired=1";
-      }
-      return Promise.reject(error);
+    let token: string | null;
+    try {
+      token = await refreshing;
+    } catch (refreshError) {
+      // Surfaces as "Cannot reach the server" rather than as the 401.
+      return Promise.reject(refreshError);
     }
+    if (!token) return Promise.reject(error);
 
     original.headers.Authorization = `Bearer ${token}`;
     return api(original);

@@ -323,18 +323,37 @@ Measured on the real analytics payload, 3 runs each, all returning valid JSON:
 | Model | Avg latency | Range |
 |---|---|---|
 | `gemini-3.5-flash` | 47.0s | 28-71s |
-| **`gemini-3.6-flash`** (default) | **14.4s** | 13.6-15.2s |
+| `gemini-3.6-flash` (default until December 2026) | 14.4s | 13.6-15.2s |
 | `gemini-3.7-flash` | 53.1s | 27-82s |
-| `gemini-3.5-flash-lite` | 3.2s | 2.7-3.5s |
+| **`gemini-3.5-flash-lite`** (default now; see below) | **3.2s** | 2.7-3.5s |
 
-`gemini-3.6-flash` is the default: three times faster than 3.5 and, more
-importantly, consistent (+/-1s rather than +/-43s). Flash-Lite is roughly six
-times faster again and remains schema-valid, but cited fewer of the supplied
-metric values, so it is offered as an opt-in rather than the default.
+`gemini-3.6-flash` was the first default: three times faster than 3.5 and,
+in this first measurement, consistent (+/-1s rather than +/-43s). Flash-Lite is roughly six
+times faster again and remains schema-valid, but in that run it cited fewer of
+the supplied metric values, so it was at first only an opt-in.
 
 Because measured latency reached 82s on one tier, `LLM_TIMEOUT_SECONDS`
-(default 90) now bounds every provider call. A stalled provider returns
+now bounds every provider call. A stalled provider returns
 `llm_status: error` instead of holding the request open.
+
+**Revised for the live deployment (December 2026): `gemini-3.5-flash-lite`,
+45 s timeout.** On the live API `gemini-3.6-flash` stopped being consistent:
+the same prompt took 15.6 s on one request and 91 s on another, and the live
+logs showed it exceeding the 90 s timeout before any load test ran -- the
+model spends its time "thinking" before it answers, and the legacy
+`google-generativeai` SDK has no way to turn that down. Re-timed on the real
+analytics payload, `gemini-3.5-flash-lite` answered in 2.4-2.7 s with
+schema-valid JSON, and a live result was read by hand: its suggestions are
+grounded in the supplied metrics. `gemini-2.5-flash-lite` was also tried and
+returns 404 for new API users, so it is not an option.
+
+| Setting | Before | Now | Why |
+|---|---|---|---|
+| `DEFAULT_MODELS["gemini"]` (code default) | `gemini-3.6-flash` | `gemini-3.5-flash-lite` | Matches the live `LLM_MODEL` app setting; 2.4-2.7 s vs 15.6-91 s |
+| `LLM_TIMEOUT_SECONDS` | 90 | 45 | An open-house visitor will not wait 90 s; flash-lite needs about 3 s, so 45 s only ever cuts off a stalled call |
+
+`LLM_MODEL` still overrides the default, so switching back is an app setting,
+not a rebuild.
 
 Provider SDKs are baked into the API image only when the `INSTALL_LLM_SDKS`
 build arg is `true`, keeping the default image small; see README.
@@ -668,3 +687,95 @@ scaled-down design's heatmap and coordinates are in the scaled image's pixel
 space, which is the image the result page shows.
 
 Covered by `tests/test_image_limits.py` and `tests/test_pdf_markup.py`.
+
+---
+
+## 23. Open-house security hardening (public deployment)
+
+**Why.** The live API is about to be used by a crowd that arrives by QR code:
+mostly phones, many of them behind one venue Wi-Fi address, and anyone in the
+room able to script against it. The SDS assumed a handful of known users. These
+measures bound what one visitor, one account or one script can cost, without
+leaning on per-IP limits that a whole stand shares. Every limit is a setting
+in `backend/app/config.py`, so it can be raised with an Azure app setting and
+a restart -- no rebuild.
+
+| Measure | Setting | Default | Reason |
+|---|---|---|---|
+| Security headers on every response | -- | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `CSP: default-src 'none'; frame-ancestors 'none'`; HSTS (1 year) only when `APP_ENV=production`; `Cache-Control: no-store` on everything except `/storage/` | Nothing the API returns should be sniffed into HTML, framed, cached by a shared proxy, or leak a Referer. Deliberately **no** `Cross-Origin-Resource-Policy`: the web app and the extension load heatmaps cross-origin. Pure-ASGI middleware, so downloads and BackgroundTasks are untouched; added to the 500 handler too, which runs outside all middleware |
+| No server banner | Dockerfile `--no-server-header` | on | `server: uvicorn` tells a scanner what to try first |
+| Uploads per user | `UPLOAD_RATE_LIMIT` | `40/minute;400/day` | `scripts/live_api_suite.py` sends 36 uploads for one account in the whole run (most of them deliberately invalid); the Playwright suite sends a handful per account; a presenter's day is dozens |
+| Flow (PDF) uploads per user | `BATCH_UPLOAD_RATE_LIMIT` | `10/minute;60/day` | Each can fan out to 30 analyses |
+| Reruns per user | `RERUN_RATE_LIMIT` | `20/minute;200/day` | A rerun is a full analysis without an upload |
+| Comparisons per user | `COMPARE_RATE_LIMIT` | `30/minute;300/day` | Cheap, but a write per call |
+| Suggestion requests per user (single and flow) | `SUGGESTIONS_RATE_LIMIT` | `12/minute;150/day` | Counts every POST, cached or not; the LLM quotas below count provider calls |
+| PDF / GIF / MP4 exports per user | `EXPORT_RATE_LIMIT` | `20/minute;300/day` | Each renders server-side on demand (MP4 runs ffmpeg) |
+| Avatar uploads per user | `AVATAR_RATE_LIMIT` | `10/minute;50/day` | Decode + resize per call |
+| Password changes per user | `PASSWORD_CHANGE_RATE_LIMIT` | `10/hour` | Checks the current password with bcrypt; unlimited, a stolen session could guess it |
+| Sign-ups per client IP | `REGISTER_RATE_LIMIT` | `200/hour` (on top of `AUTH_RATE_LIMIT` 30/minute) | Stops a script minting accounts to multiply every per-user limit; generous because the venue is one IP |
+| Per-email login lockout | `LOGIN_LOCKOUT_ATTEMPTS`, `LOGIN_LOCKOUT_MINUTES` | 10 failures in 15 minutes | The per-IP limit cannot stop a guesser who rotates addresses. Keyed on the typed address (stored as a SHA-256), identical for unknown accounts, TTL-indexed collection `login_failures`, cleared on success |
+| Global daily LLM cap | `LLM_GLOBAL_DAILY_CAP` | 1500 (0 = off) | Per-user quotas do nothing against many accounts; this bounds the provider bill. Counted atomically beside the per-user quota; over the cap, suggestions degrade to `rate_limited` without calling the provider, and the user's unit is handed back |
+| Request-size cap | `REQUEST_BODY_OVERHEAD_KB`, `MAX_JSON_BODY_KB` | uploads: largest of `MAX_UPLOAD_MB`/`MAX_PDF_UPLOAD_MB` + 1024 KB (21 MB); every other route 1024 KB | Refused from `Content-Length` with 413 before a byte is read; a chunked body is cut off when it passes the same figure. A flow is one PDF per request, so the largest legitimate request is one 20 MB file plus framing |
+| Bounded upload reads | -- | at most the route's ceiling + 1 byte | `await file.read()` pulled the whole spooled upload into memory before any size check |
+| SVG `<use>` expansion cap | `MAX_SVG_ELEMENTS` | 10,000 shapes after expansion | Nested `<use>` lets a 2 KB file ask for 10^8 shapes. cairosvg 2.7.1 drew them all; 2.9.1 stops at 100,000 but that still took about 30 s of CPU in a measurement on a development machine (WSL, real libcairo). `services/svg_guard.py` counts the expanded drawing with memoisation before cairo is loaded -- milliseconds -- and refuses cycles and absurd nesting too |
+| Avatar size checked before decoding | -- | -- | `build_avatar` decoded the whole bitmap and only then checked `AVATAR_MAX_SIDE`, so a few hundred KB of PNG declaring 14000x14000 was decoded in full -- the shape that OOM-killed the live host through the upload path (section 22). Now refused from the header |
+| JWT claims required | -- | `exp`, `iat`, `sub`, `type`, `jti` | PyJWT checks `exp` only if present, so a token without one never expired, and one without `iat` skipped the revocation cut-off |
+| JWT algorithm allow-list | `JWT_ALGORITHM` | HS256/384/512 only | `none` or an asymmetric algorithm in config would accept unsigned tokens or break every login |
+| Production refuses a weak secret | `JWT_SECRET` | must be >= 32 characters and not a published placeholder | Checked outside pydantic, whose validation errors print the settings they were given |
+| `EXPOSE_RESET_TOKEN` ignored in production | -- | -- | It hands an account to anyone who knows the email |
+| Equal-time login | -- | -- | An unknown email skipped bcrypt (measured at 360 ms a check on the dev machine) and so answered that much faster, which enumerated accounts despite the identical message. It now checks a decoy hash |
+| bcrypt off the event loop | -- | -- | Hundreds of milliseconds of CPU per call, run on the event loop, stalled every other request (and `/health`) during a login burst. Now in a worker thread |
+| 429 and 422 error shape | -- | `{"detail": ...}` | slowapi answered `{"error": "Rate limit exceeded: 30 per 1 minute"}`, which the frontend cannot read and which advertises the limit; 422s no longer echo the submitted `input` (passwords included) |
+| Input ceilings | -- | login/current password 1024 chars, tokens 4096 | Compared-only fields were unbounded |
+| Storage path check | -- | -- | `startswith` let `<root>-other/` pass as inside the root; now a path-component check |
+
+**Rate-limit mechanics.** Per-user limits are a FastAPI dependency keyed by the
+signed-in account (falling back to the client address if ever used on an
+anonymous route), sharing slowapi's limiter and in-memory store. Not the
+slowapi decorator: it replaces the route function, which breaks every router
+that uses `from __future__ import annotations` (see CLAUDE.md). The dependency
+runs after authentication, so a request with no valid token is a 401 and spends
+nothing. The store is per process; the API runs one uvicorn process.
+
+**Known trade-offs.**
+- Anyone who knows an address can hold its login shut for 15 minutes. A
+  guesser with unlimited tries is the worse outcome.
+- `POST /auth/register` still answers 409 "Email already in use", which does
+  reveal that an address is registered. Kept because the sign-up form depends
+  on it and there is no mail service to hide it behind; `REGISTER_RATE_LIMIT`
+  bounds how fast it can be used to probe.
+- Per-user limits are a speed bump against one account, not a defence against
+  many: the sign-up cap and the global LLM cap are what bound the total.
+- Mockup and heatmap URLs are public capability URLs (unguessable UUID paths,
+  on Cloudinary in production). That is by design -- `<img>` tags cannot send a
+  bearer token -- and unchanged.
+
+Covered by `tests/test_security_hardening.py` and `tests/test_security_limits.py`,
+and against a running API by the "Security headers", "Request size cap" and
+"Per-email login lockout" sections of `scripts/live_api_suite.py`.
+
+**Website (Vercel) side.**
+- A nonce-based Content-Security-Policy is minted per request in
+  `frontend/middleware.ts` (policy in `frontend/lib/csp.ts`). Sessions live in
+  localStorage, so any script running on the site could read them. With the
+  nonce, only scripts Next.js emitted for that response can run: injected
+  markup, inline handlers and `javascript:` URLs are refused. A static policy
+  would have needed `'unsafe-inline'` for Next's bootstrap scripts, which
+  admits all of those.
+- The policy allows `img-src` from `res.cloudinary.com` and the API origin, and
+  `connect-src` only to the API origin. It also sets `frame-ancestors 'none'`,
+  `object-src 'none'` and `base-uri 'self'`.
+- The price is that pages are rendered per request instead of prerendered,
+  because the nonce must differ on every response.
+- `next.config.ts` adds HSTS, `X-Frame-Options`, `nosniff`, `Referrer-Policy`,
+  `Permissions-Policy` and COOP, and drops `X-Powered-By`.
+- Verified in Chromium and WebKit against a production build: every route, theme
+  toggle, uploads, the result page, replay, downloads and token refresh, with
+  zero CSP violations (39/39 checks each).
+- A failed token refresh now signs the visitor out only when the server refuses
+  the refresh token. A network blip, timeout, 429 or 5xx on venue Wi-Fi leaves
+  the session in place.
+- Chrome extension 1.0.1: a page could hand the extension any API address, and
+  the extension would then send that server the session token, tab screenshots
+  and the typed password. It now accepts only the live API, or, from a page on
+  localhost, a server on localhost.

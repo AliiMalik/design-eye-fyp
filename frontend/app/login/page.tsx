@@ -12,7 +12,7 @@ import { z } from "zod";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/primitives";
-import { api, apiErrorMessage } from "@/lib/api";
+import { SESSION_EXPIRED_FLAG, api, apiErrorMessage } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { PASSWORD_RESET_ENABLED } from "@/lib/features";
 import type { TokenResponse } from "@/types/api";
@@ -37,7 +37,9 @@ function LoginForm() {
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
   useEffect(() => {
-    if (params.get("expired")) {
+    const expired = params.get("expired") || sessionStorage.getItem(SESSION_EXPIRED_FLAG);
+    sessionStorage.removeItem(SESSION_EXPIRED_FLAG);
+    if (expired) {
       toast.error("Your session expired. Please log in again.");
     }
     if (params.get("registered")) {

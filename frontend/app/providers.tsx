@@ -8,7 +8,13 @@ import { Toaster } from "sonner";
 
 import { useAuthStore } from "@/lib/auth-store";
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({
+  children,
+  nonce,
+}: {
+  children: React.ReactNode;
+  nonce?: string;
+}) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -37,6 +43,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeProvider
+      nonce={nonce}
       attribute="class"
       defaultTheme="light"
       enableSystem

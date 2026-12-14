@@ -12,9 +12,34 @@ const apiStorage = {
   pathname: "/storage/**",
 };
 
+// The Content-Security-Policy is not here: it carries a per-request nonce, so
+// middleware.ts sets it. A second, static CSP added here would be enforced
+// alongside it and block every nonced script.
+const securityHeaders = [
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  // Superseded by CSP frame-ancestors in current browsers; kept for older ones.
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // browsing-topics is the Topics API that replaced FLoC's interest-cohort.
+  // interest-cohort itself is left out: Chrome no longer knows the feature and
+  // logs a console error for every page that names it.
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), browsing-topics=()",
+  },
+  // A cross-origin window this site opens, or that opens it, gets no handle
+  // back to it. Nothing here relies on window.opener.
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+];
+
 const nextConfig: NextConfig = {
   // Emits .next/standalone so the runtime image ships without node_modules.
   output: "standalone",
+  // Lets a local production build and a dev server run side by side during
+  // testing, each in its own folder. Vercel leaves it unset.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
+  poweredByHeader: false,
   images: {
     remotePatterns: [
       apiStorage,
@@ -22,6 +47,9 @@ const nextConfig: NextConfig = {
       { protocol: "http", hostname: "api", port: "8000", pathname: "/storage/**" },
       { protocol: "https", hostname: "res.cloudinary.com", pathname: "/**" },
     ],
+  },
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
   },
 };
 

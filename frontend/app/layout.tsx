@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
+import { headers } from "next/headers";
 
 import { Providers } from "@/app/providers";
 import "./globals.css";
@@ -38,7 +39,14 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // next-themes injects an inline script to apply the theme before first paint,
+  // and the CSP refuses any script without this response's nonce. Reading
+  // headers() also makes every route dynamic, which the nonce requires: a page
+  // prerendered at build time would carry no nonce, and every script on it
+  // would be blocked.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <html
       lang="en"
@@ -46,7 +54,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${jakarta.variable} ${spaceGrotesk.variable} ${jetbrains.variable}`}
     >
       <body className="grain min-h-[100dvh] antialiased">
-        <Providers>{children}</Providers>
+        <Providers nonce={nonce}>{children}</Providers>
       </body>
     </html>
   );
