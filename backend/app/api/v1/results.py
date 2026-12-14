@@ -15,6 +15,7 @@ from app.core.deps import (
 )
 from app.core.downloads import attachment
 from app.core.errors import bad_request, not_found, server_error
+from app.core.ratelimit import limit_per_user
 from app.db.mongo import Collections
 from app.schemas.analysis import (
     FocusNodeSchema,
@@ -42,6 +43,9 @@ from app.services.storage import get_storage
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["results"])
+
+# One allowance across PDF, GIF and MP4: each renders server-side on demand.
+_EXPORT_LIMIT = limit_per_user("export", "EXPORT_RATE_LIMIT")
 
 
 def _scanpath_nodes(result: dict) -> list[dict]:
@@ -155,7 +159,8 @@ async def get_result(asset_id: str, user: CurrentUser, db: DbDep) -> ResultRespo
     return _result_response(asset, result)
 
 
-@router.post("/results/{asset_id}/rerun", response_model=RerunResponse)
+@router.post("/results/{asset_id}/rerun", response_model=RerunResponse,
+             dependencies=[limit_per_user("rerun", "RERUN_RATE_LIMIT")])
 async def rerun_analysis(asset_id: str, background: BackgroundTasks,
                          user: CurrentUser, db: DbDep) -> RerunResponse:
     """Re-analyse a stored asset without a fresh upload (TC-13)."""
@@ -178,7 +183,7 @@ async def delete_result(asset_id: str, user: CurrentUser, db: DbDep) -> MessageR
     return MessageResponse(message="Analysis deleted")
 
 
-@router.get("/results/{asset_id}/report.pdf")
+@router.get("/results/{asset_id}/report.pdf", dependencies=[_EXPORT_LIMIT])
 async def download_report(asset_id: str, user: CurrentUser, db: DbDep) -> Response:
     """Generate the single-result PDF report."""
     asset = await get_owned_asset(db, asset_id, user["user_id"])
@@ -256,7 +261,7 @@ def _download_headers(asset: dict, suffix: str) -> dict[str, str]:
     return attachment(f"designeye-scanpath-{stem}", suffix)
 
 
-@router.get("/results/{asset_id}/scanpath.gif")
+@router.get("/results/{asset_id}/scanpath.gif", dependencies=[_EXPORT_LIMIT])
 async def download_scanpath_gif(asset_id: str, user: CurrentUser,
                                 db: DbDep) -> Response:
     """Looping animated GIF of the predicted viewing order."""
@@ -271,7 +276,7 @@ async def download_scanpath_gif(asset_id: str, user: CurrentUser,
     )
 
 
-@router.get("/results/{asset_id}/scanpath.mp4")
+@router.get("/results/{asset_id}/scanpath.mp4", dependencies=[_EXPORT_LIMIT])
 async def download_scanpath_mp4(asset_id: str, user: CurrentUser,
                                 db: DbDep) -> Response:
     """H.264 MP4 of the same playback. Requires ffmpeg on the server."""

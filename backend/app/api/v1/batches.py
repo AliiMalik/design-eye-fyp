@@ -16,6 +16,8 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, Query, Response, Upl
 from app.core.deps import CurrentUser, DbDep, get_owned_project, owned_or_403
 from app.core.downloads import attachment
 from app.core.errors import bad_request, server_error
+from app.core.ratelimit import limit_per_user
+from app.core.upload_io import read_capped
 from app.db.mongo import Collections
 from app.models.domain import (
     AssetFormat,
@@ -43,6 +45,7 @@ from app.services.images import (
     count_pdf_pages,
     encode_png,
     load_pdf_pages,
+    size_limit_mb,
     sniff_format,
     validate_size,
 )
@@ -80,7 +83,8 @@ async def get_owned_batch(db, batch_id: str, user_id: str) -> dict:
 
 
 @router.post("/upload/batch", response_model=BatchUploadResponse,
-             status_code=status.HTTP_202_ACCEPTED)
+             status_code=status.HTTP_202_ACCEPTED,
+             dependencies=[limit_per_user("batch-upload", "BATCH_UPLOAD_RATE_LIMIT")])
 async def upload_batch(
     background: BackgroundTasks,
     user: CurrentUser,
@@ -94,7 +98,7 @@ async def upload_batch(
     Returns 202 with one task per screen. The frontend polls the batch for
     aggregate progress rather than each task individually.
     """
-    raw = await file.read()
+    raw = await read_capped(file, size_limit_mb(AssetFormat.PDF))
 
     try:
         fmt = sniff_format(raw)
@@ -310,7 +314,8 @@ async def delete_batch(batch_id: str, user: CurrentUser, db: DbDep) -> MessageRe
     return MessageResponse(message="Batch deleted")
 
 
-@router.post("/batches/{batch_id}/suggestions", response_model=BatchResponse)
+@router.post("/batches/{batch_id}/suggestions", response_model=BatchResponse,
+             dependencies=[limit_per_user("suggestions", "SUGGESTIONS_RATE_LIMIT")])
 async def generate_batch_suggestions(
     batch_id: str, payload: BatchSuggestionsRequest,
     user: CurrentUser, db: DbDep,
@@ -354,8 +359,9 @@ async def generate_batch_suggestions(
         raise bad_request("No screens have finished analysis yet.")
 
     # A whole flow is ONE unit: it is one provider call.
-    if await consume_llm_quota(db, user["user_id"]):
-        logger.info("LLM daily limit reached for user %s", user["user_id"])
+    blocked = await consume_llm_quota(db, user["user_id"])
+    if blocked:
+        logger.info("LLM daily %s limit reached for user %s", blocked.value, user["user_id"])
         await db[Collections.BATCHES].update_one(
             {"batch_id": batch_id},
             {"$set": {"llm_status": LLMStatus.RATE_LIMITED.value}})
@@ -403,7 +409,8 @@ async def generate_batch_suggestions(
     return await _assemble(db, await get_owned_batch(db, batch_id, user["user_id"]))
 
 
-@router.get("/batches/{batch_id}/report.pdf")
+@router.get("/batches/{batch_id}/report.pdf",
+            dependencies=[limit_per_user("export", "EXPORT_RATE_LIMIT")])
 async def download_flow_report(batch_id: str, user: CurrentUser, db: DbDep) -> Response:
     """One PDF covering the whole flow: summary, clarity table, page per screen."""
     batch = await get_owned_batch(db, batch_id, user["user_id"])

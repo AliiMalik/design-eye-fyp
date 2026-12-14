@@ -15,6 +15,7 @@ from app.core.deps import (
 )
 from app.core.downloads import attachment
 from app.core.errors import bad_request, not_found, server_error
+from app.core.ratelimit import limit_per_user
 from app.db.mongo import Collections
 from app.models.domain import ABComparison
 from app.schemas.analysis import (
@@ -59,7 +60,8 @@ async def _load_side(db, asset_id: str, user_id: str, label: str) -> tuple[dict,
 
 
 @router.post("/compare", response_model=ComparisonResponse,
-             status_code=status.HTTP_201_CREATED)
+             status_code=status.HTTP_201_CREATED,
+             dependencies=[limit_per_user("compare", "COMPARE_RATE_LIMIT")])
 async def create_comparison(payload: CompareRequest, user: CurrentUser,
                             db: DbDep) -> ComparisonResponse:
     """Compare two analysed variants and persist the delta (TC-10)."""
@@ -126,7 +128,8 @@ async def delete_comparison(comparison_id: str, user: CurrentUser,
     return MessageResponse(message="Comparison deleted")
 
 
-@router.get("/compare/{comparison_id}/report.pdf")
+@router.get("/compare/{comparison_id}/report.pdf",
+            dependencies=[limit_per_user("export", "EXPORT_RATE_LIMIT")])
 async def download_comparison_report(comparison_id: str, user: CurrentUser,
                                      db: DbDep) -> Response:
     comparison = await get_owned_comparison(db, comparison_id, user["user_id"])

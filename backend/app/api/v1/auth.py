@@ -14,13 +14,12 @@ import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, File, Request, UploadFile, status
-from slowapi import Limiter
-from slowapi.util import get_remote_address
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 
 from app.config import settings
 from app.core.deps import CurrentUser, DbDep
 from app.core.errors import bad_request, conflict, unauthorized
+from app.core.ratelimit import client_address, limit_per_ip, limit_per_user, limiter
 from app.core.security import (
     TokenError,
     create_access_token,
@@ -29,7 +28,9 @@ from app.core.security import (
     hash_password,
     token_predates_revocation,
     verify_password,
+    verify_password_or_decoy,
 )
+from app.core.upload_io import read_capped
 from app.db.mongo import Collections
 from app.models.domain import User, utcnow
 from app.schemas.auth import (
@@ -47,37 +48,21 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.schemas.common import MessageResponse
-from app.services.avatars import avatar_key, build_avatar
+from app.services.avatars import AVATAR_MAX_MB, avatar_key, build_avatar
 from app.services.images import UnsupportedFileError
+from app.services.login_guard import clear_failed_logins, login_locked, record_failed_login
 from app.services.storage import StorageService, get_storage
 
 logger = logging.getLogger(__name__)
 
+# client_address and limiter moved to core/ratelimit.py; both stay importable
+# from here because tests and main.py have always found them in this module.
+__all__ = ["client_address", "limiter", "router"]
 
-def client_address(request: Request) -> str:
-    """The address to rate-limit: the caller as our own front end saw it.
-
-    In production the API sits behind Azure's front end, which APPENDS the
-    caller's address to X-Forwarded-For. Everything to its left was written by
-    the caller. Keying on the left-most entry (what uvicorn's proxy headers do)
-    let a script send a new fake address with every request and never be
-    limited. The right-most entry is the one the caller cannot choose. Azure
-    writes it as "ip:port"; the port changes per connection, so it is dropped.
-    """
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if settings.APP_ENV == "production" and forwarded:
-        last = forwarded.split(",")[-1].strip()
-        if last.startswith("["):  # [v6]:port
-            return last[1:].split("]", 1)[0]
-        if last.count(":") == 1:  # v4:port
-            return last.split(":", 1)[0]
-        if last:
-            return last
-    return get_remote_address(request)
-
-
-limiter = Limiter(key_func=client_address)
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+LOGIN_LOCKED = ("Too many failed sign-in attempts for this email. "
+                "Please wait a few minutes and try again.")
 
 RESET_TOKEN_TTL_MINUTES = 30
 
@@ -142,10 +127,17 @@ async def _issue_tokens(db, user: dict) -> TokenResponse:
 
 
 @router.post("/register", response_model=TokenResponse,
-             status_code=status.HTTP_201_CREATED)
+             status_code=status.HTTP_201_CREATED,
+             dependencies=[limit_per_ip("register", "REGISTER_RATE_LIMIT")])
 @limiter.limit(settings.AUTH_RATE_LIMIT)
 async def register(request: Request, payload: RegisterRequest, db: DbDep) -> TokenResponse:
-    """Create an account (TC-01). A duplicate email is rejected (TC-02)."""
+    """Create an account (TC-01). A duplicate email is rejected (TC-02).
+
+    The 409 does tell a caller that an address is registered. Kept on purpose:
+    the sign-up form depends on it, and with no mail service there is no
+    "check your inbox" flow to hide it behind. REGISTER_RATE_LIMIT bounds how
+    fast it can be used to probe.
+    """
     email = payload.email.lower().strip()
     if await db[Collections.USERS].find_one({"email": email}, {"_id": 1}):
         raise conflict("Email already in use.")
@@ -153,7 +145,8 @@ async def register(request: Request, payload: RegisterRequest, db: DbDep) -> Tok
     user = User(
         email=email,
         display_name=payload.display_name or email.split("@")[0],
-        password_hash=hash_password(payload.password),
+        # bcrypt is hundreds of ms of CPU; on the event loop it stalls every request.
+        password_hash=await asyncio.to_thread(hash_password, payload.password),
     )
     user.tenant_prefix = user.user_id
     doc = user.to_mongo()
@@ -174,14 +167,25 @@ async def register(request: Request, payload: RegisterRequest, db: DbDep) -> Tok
 async def login(request: Request, payload: LoginRequest, db: DbDep) -> TokenResponse:
     """Exchange credentials for an access + refresh token pair."""
     email = payload.email.lower().strip()
+    # Checked before the password, so a locked address costs no bcrypt and
+    # the right password does not get through either.
+    retry_after = await login_locked(db, email)
+    if retry_after:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail=LOGIN_LOCKED, headers={"Retry-After": str(retry_after)})
+
     user = await db[Collections.USERS].find_one({"email": email}, {"_id": 0})
 
-    # Same generic message either way, so the endpoint cannot enumerate accounts.
-    if user is None or not verify_password(payload.password, user["password_hash"]):
+    # Same generic message, same bcrypt time and the same failure count either
+    # way, so the endpoint cannot enumerate accounts.
+    hashed = user["password_hash"] if user else None
+    if not await asyncio.to_thread(verify_password_or_decoy, payload.password, hashed):
+        await record_failed_login(db, email)
         raise unauthorized("Invalid email or password.")
     if not user.get("is_active", True):
         raise unauthorized("This account is disabled.")
 
+    await clear_failed_logins(db, email)
     return await _issue_tokens(db, user)
 
 
@@ -264,12 +268,14 @@ async def request_password_reset(request: Request, payload: ResetPasswordRequest
     # to enumerate accounts.
     return ResetRequestResponse(
         message="If that email is registered, a reset link has been created.",
-        reset_token=token if (token and settings.EXPOSE_RESET_TOKEN) else None,
+        reset_token=token if (token and settings.expose_reset_token) else None,
     )
 
 
 @router.post("/reset-password/confirm", response_model=MessageResponse)
-async def confirm_password_reset(payload: ConfirmResetRequest, db: DbDep) -> MessageResponse:
+@limiter.limit(settings.AUTH_RATE_LIMIT)
+async def confirm_password_reset(request: Request, payload: ConfirmResetRequest,
+                                 db: DbDep) -> MessageResponse:
     user = await db[Collections.USERS].find_one(
         {"reset_token_hash": hash_reset_token(payload.token)}, {"_id": 0})
     if user is None:
@@ -281,7 +287,8 @@ async def confirm_password_reset(payload: ConfirmResetRequest, db: DbDep) -> Mes
 
     await db[Collections.USERS].update_one(
         {"user_id": user["user_id"]},
-        {"$set": {"password_hash": hash_password(payload.new_password),
+        {"$set": {"password_hash": await asyncio.to_thread(hash_password,
+                                                           payload.new_password),
                   "updated_at": utcnow(),
                   # Every token minted before now stops working. Without this a
                   # stolen refresh token outlives the reset meant to shut it
@@ -310,12 +317,14 @@ async def update_me(payload: UpdateProfileRequest, user: CurrentUser,
     return _user_response(fresh)
 
 
-@router.post("/me/avatar", response_model=UserResponse)
+@router.post("/me/avatar", response_model=UserResponse,
+             dependencies=[limit_per_user("avatar", "AVATAR_RATE_LIMIT")])
 async def upload_avatar(user: CurrentUser, db: DbDep,
                         file: UploadFile = File(...)) -> UserResponse:
     """Replace the signed-in user's profile picture."""
+    raw = await read_capped(file, AVATAR_MAX_MB)
     try:
-        data = await asyncio.to_thread(build_avatar, await file.read())
+        data = await asyncio.to_thread(build_avatar, raw)
     except UnsupportedFileError as exc:
         raise bad_request(str(exc)) from exc
 
@@ -344,14 +353,17 @@ async def remove_avatar(user: CurrentUser, db: DbDep) -> UserResponse:
     return _user_response(fresh)
 
 
-@router.post("/change-password", response_model=MessageResponse)
+@router.post("/change-password", response_model=MessageResponse,
+             dependencies=[limit_per_user("change-password", "PASSWORD_CHANGE_RATE_LIMIT")])
 async def change_password(payload: ChangePasswordRequest, user: CurrentUser,
                           db: DbDep) -> MessageResponse:
-    if not verify_password(payload.current_password, user["password_hash"]):
+    if not await asyncio.to_thread(verify_password, payload.current_password,
+                                   user["password_hash"]):
         raise bad_request("Your current password is incorrect.")
     await db[Collections.USERS].update_one(
         {"user_id": user["user_id"]},
-        {"$set": {"password_hash": hash_password(payload.new_password),
+        {"$set": {"password_hash": await asyncio.to_thread(hash_password,
+                                                           payload.new_password),
                   "updated_at": utcnow(),
                   # Changing your password is also how you throw out a session
                   # you think someone else is holding.

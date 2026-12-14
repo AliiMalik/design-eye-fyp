@@ -47,7 +47,9 @@ FLOW_SUGGESTIONS_PER_SCREEN = 2
 DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5",
     "openai": "gpt-5.1-mini",
-    "gemini": "gemini-3.6-flash",
+    # The live setting. 3.6-flash measured 15.6-91 s and timed out; 3.5-flash-lite
+    # answers in 2.4-2.7 s. 2.5-flash-lite is 404 for new API users. DEVIATIONS 16.
+    "gemini": "gemini-3.5-flash-lite",
 }
 
 

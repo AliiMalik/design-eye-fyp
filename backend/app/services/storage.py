@@ -87,9 +87,11 @@ class LocalStorage(StorageService):
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, key: str) -> Path:
-        # Reject traversal: the resolved path must stay under the root.
+        # Reject traversal: the resolved path must stay under the root. A
+        # string prefix test is not enough -- "<root>-other/x" starts with
+        # "<root>" -- so compare path components.
         target = (self.root / key).resolve()
-        if not str(target).startswith(str(self.root)):
+        if target == self.root or not target.is_relative_to(self.root):
             raise ValueError(f"Refusing to write outside the storage root: {key}")
         return target
 

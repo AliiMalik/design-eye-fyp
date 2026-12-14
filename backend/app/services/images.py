@@ -18,8 +18,12 @@ from PIL import Image
 
 from app.config import settings
 from app.models.domain import AssetFormat
+from app.services.svg_guard import SvgTooComplex, check_svg_complexity
 
 logger = logging.getLogger(__name__)
+
+SVG_TOO_COMPLEX = ("This SVG is too complex to render. Export the design as PNG "
+                   "and upload that instead.")
 
 SVG_RASTER_SCALE = 2.0
 PDF_RASTER_DPI = 150
@@ -143,6 +147,10 @@ class _SvgMeasured(Exception):
 
 
 def _rasterise_svg(data: bytes) -> Image.Image:
+    try:
+        check_svg_complexity(data)
+    except SvgTooComplex as exc:
+        raise UnsupportedFileError(SVG_TOO_COMPLEX) from exc
     try:
         import cairosvg
         from cairosvg.surface import PNGSurface

@@ -561,5 +561,8 @@ async def test_batch_rejects_a_pdf_over_the_pdf_ceiling(client, user):
     fat = pdf + b"\n% " + b"0" * ((settings.MAX_PDF_UPLOAD_MB + 1) * 1024 * 1024)
     resp = await client.post("/upload/batch", headers=user["headers"],
                              files={"file": ("huge.pdf", fat, "application/pdf")})
-    assert resp.status_code == 400
-    assert str(settings.MAX_PDF_UPLOAD_MB) in resp.json()["detail"]
+    # A full megabyte over is past the request-size cap, so it is refused from
+    # its Content-Length before the body is read (413). Just over the ceiling
+    # still reaches the handler's 400: test_security_hardening covers that.
+    assert resp.status_code == 413
+    assert f"{settings.MAX_PDF_UPLOAD_MB}MB" in resp.json()["detail"]

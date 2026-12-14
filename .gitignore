@@ -41,3 +41,5 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+
+backend/storage-e2e/

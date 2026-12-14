@@ -41,16 +41,23 @@ def build_avatar(raw: bytes) -> bytes:
 
     try:
         img = Image.open(io.BytesIO(raw))
-        img.load()
     except Exception as exc:  # noqa: BLE001 - decoder errors become 400s
-        logger.warning("Failed to decode an avatar upload: %s", exc)
+        logger.warning("Failed to open an avatar upload: %s", exc)
         raise UnsupportedFileError("That image could not be read.") from exc
 
+    # Checked from the header, before load(): a few hundred KB of PNG can
+    # declare 14000x14000, and decoding that is what OOM-killed the live host.
     if max(img.size) > AVATAR_MAX_SIDE:
         raise UnsupportedFileError(
             f"That image is {img.width}x{img.height}, which is larger than we "
             f"can handle. Keep the longest side under {AVATAR_MAX_SIDE}px."
         )
+
+    try:
+        img.load()
+    except Exception as exc:  # noqa: BLE001 - decoder errors become 400s
+        logger.warning("Failed to decode an avatar upload: %s", exc)
+        raise UnsupportedFileError("That image could not be read.") from exc
 
     # Phone cameras record the rotation in EXIF rather than in the pixels, so
     # without this a portrait photo arrives lying on its side.

@@ -25,6 +25,7 @@ class Collections:
     SUGGESTIONS = "suggestions"
     REFRESH_DENYLIST = "refresh_denylist"
     LLM_USAGE = "llm_usage"
+    LOGIN_FAILURES = "login_failures"
 
 
 async def connect_to_mongo() -> AsyncIOMotorDatabase:

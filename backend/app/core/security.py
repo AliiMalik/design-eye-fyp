@@ -6,8 +6,10 @@ Entirely Python: passlib[bcrypt] + PyJWT. No Firebase, no Auth0, no Clerk.
 from __future__ import annotations
 
 import logging
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Any, Literal
 
 import jwt
@@ -26,6 +28,10 @@ pwd_context = CryptContext(
 
 BCRYPT_MAX_BYTES = 72
 TokenType = Literal["access", "refresh"]
+# Every token we mint carries all of these. PyJWT checks exp only when it is
+# present, so without this a validly signed token with no exp never expires,
+# and one with no iat slips past the revocation cut-off.
+REQUIRED_CLAIMS = ["exp", "iat", "sub", "type", "jti"]
 
 
 class TokenError(Exception):
@@ -46,6 +52,24 @@ def verify_password(plain: str, hashed: str) -> bool:
         return pwd_context.verify(plain, hashed)
     except Exception:  # noqa: BLE001 - a malformed hash must not 500
         return False
+
+
+@lru_cache(maxsize=1)
+def _decoy_hash() -> str:
+    return pwd_context.hash(secrets.token_urlsafe(24))
+
+
+def verify_password_or_decoy(plain: str, hashed: str | None) -> bool:
+    """verify_password, spending the same bcrypt time when there is no account.
+
+    Skipping bcrypt for an unknown email answered hundreds of ms sooner,
+    which told anyone with a stopwatch which addresses are registered -- the
+    identical error message did not help.
+    """
+    if hashed is None:
+        verify_password(plain, _decoy_hash())
+        return False
+    return verify_password(plain, hashed)
 
 
 def _create_token(subject: str, token_type: TokenType, expires: timedelta,
@@ -111,6 +135,7 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> dict[str
     try:
         payload = jwt.decode(
             token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM],
+            options={"require": REQUIRED_CLAIMS},
         )
     except jwt.ExpiredSignatureError as exc:
         raise TokenError("Token has expired") from exc

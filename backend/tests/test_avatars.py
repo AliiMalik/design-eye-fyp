@@ -141,3 +141,31 @@ async def test_requires_authentication(client):
         "/auth/me/avatar", files={"file": ("me.png", png_bytes(), "image/png")},
     )
     assert resp.status_code == 401
+
+
+def test_dimensions_are_checked_before_the_bitmap_is_decoded(monkeypatch):
+    """A tiny file declaring a huge canvas must be refused from its header."""
+    import struct
+    import zlib
+
+    from PIL import ImageFile
+
+    from app.services.avatars import AVATAR_MAX_SIDE, build_avatar
+    from app.services.images import UnsupportedFileError
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    side = AVATAR_MAX_SIDE + 6000
+    header_only = (b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(b"\x00" * 64)) + chunk(b"IEND", b""))
+
+    def never(self):  # noqa: ANN001, ANN202
+        raise AssertionError("decoded before the size check")
+
+    monkeypatch.setattr(ImageFile.ImageFile, "load", never)
+    with pytest.raises(UnsupportedFileError) as info:
+        build_avatar(header_only)
+    assert f"{side}x{side}" in str(info.value)

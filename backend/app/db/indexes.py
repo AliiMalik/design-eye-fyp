@@ -62,4 +62,10 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
     await db[Collections.LLM_USAGE].create_index(
         [("user_id", ASCENDING), ("day", ASCENDING)], unique=True)
 
+    # Per-email lockout windows remove themselves once they end. The handler
+    # still compares expires_at itself: the TTL sweep runs about once a minute.
+    await db[Collections.LOGIN_FAILURES].create_index([("key", ASCENDING)], unique=True)
+    await db[Collections.LOGIN_FAILURES].create_index(
+        [("expires_at", ASCENDING)], expireAfterSeconds=0)
+
     logger.info("MongoDB indexes ensured")

@@ -9,6 +9,8 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, UploadFile, status
 
 from app.core.deps import CurrentUser, DbDep, get_owned_project
 from app.core.errors import bad_request, server_error
+from app.core.ratelimit import limit_per_user
+from app.core.upload_io import read_capped
 from app.db.mongo import Collections
 from app.models.domain import AssetFormat, AssetStatus, MockupAsset, Project
 from app.schemas.analysis import UploadResponse
@@ -17,6 +19,7 @@ from app.services.images import (
     count_pdf_pages,
     encode_png,
     load_image,
+    size_limit_mb,
 )
 from app.services.jobs import enqueue_analysis
 from app.services.storage import get_storage
@@ -27,7 +30,8 @@ router = APIRouter(tags=["upload"])
 
 
 @router.post("/upload", response_model=UploadResponse,
-             status_code=status.HTTP_202_ACCEPTED)
+             status_code=status.HTTP_202_ACCEPTED,
+             dependencies=[limit_per_user("upload", "UPLOAD_RATE_LIMIT")])
 async def upload_mockup(
     background: BackgroundTasks,
     user: CurrentUser,
@@ -42,7 +46,9 @@ async def upload_mockup(
     Validation errors return 400 with a clear message (TC-04, TC-05); the
     format is sniffed from the bytes, never from the filename.
     """
-    raw = await file.read()
+    # The format is not known until the bytes are, so read up to the most
+    # generous ceiling (a PDF's); load_image() then applies the real one.
+    raw = await read_capped(file, size_limit_mb(AssetFormat.PDF))
 
     try:
         image, fmt = await asyncio.to_thread(load_image, raw)

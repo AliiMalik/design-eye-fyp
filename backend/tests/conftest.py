@@ -30,6 +30,12 @@ os.environ.setdefault("EXPOSE_RESET_TOKEN", "true")
 # The suite registers dozens of accounts; the production 10/minute ceiling would
 # throttle the tests themselves. Rate limiting is asserted separately below.
 os.environ.setdefault("AUTH_RATE_LIMIT", "5000/minute")
+# Every test client is 127.0.0.1, so the per-IP sign-up cap would be shared by
+# the whole suite. test_security_limits.py exercises it on its own address.
+os.environ.setdefault("REGISTER_RATE_LIMIT", "5000/minute")
+# The global LLM counter lives in the test database and survives between runs
+# on the same day; the cap is asserted relative to its current value instead.
+os.environ.setdefault("LLM_GLOBAL_DAILY_CAP", "0")
 
 import pytest_asyncio  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402

@@ -13,6 +13,7 @@ from fastapi import APIRouter
 from app.config import settings
 from app.core.deps import CurrentUser, DbDep, get_owned_asset
 from app.core.errors import not_found
+from app.core.ratelimit import limit_per_user
 from app.db.mongo import Collections
 from app.models.domain import LLMStatus, SuggestionDoc
 from app.schemas.analysis import (
@@ -21,7 +22,7 @@ from app.schemas.analysis import (
     SuggestionsResponse,
 )
 from app.services.llm import generate_suggestions
-from app.services.quota import consume_llm_quota
+from app.services.quota import consume_llm_quota, quota_message
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["suggestions"])
@@ -60,7 +61,8 @@ async def get_suggestions(asset_id: str, user: CurrentUser,
     )
 
 
-@router.post("/results/{asset_id}/suggestions", response_model=SuggestionsResponse)
+@router.post("/results/{asset_id}/suggestions", response_model=SuggestionsResponse,
+             dependencies=[limit_per_user("suggestions", "SUGGESTIONS_RATE_LIMIT")])
 async def create_suggestions(asset_id: str, payload: SuggestionsRequest,
                              user: CurrentUser, db: DbDep) -> SuggestionsResponse:
     """Generate suggestions, or return the cached set unless regenerate=true."""
@@ -72,12 +74,12 @@ async def create_suggestions(asset_id: str, payload: SuggestionsRequest,
     if cached and not payload.regenerate:
         return _to_response(cached)
 
-    if await consume_llm_quota(db, user["user_id"]):
-        logger.info("LLM daily rate limit hit for user %s", user["user_id"])
+    blocked = await consume_llm_quota(db, user["user_id"])
+    if blocked:
+        logger.info("LLM daily %s limit hit for user %s", blocked.value, user["user_id"])
         return SuggestionsResponse(
             result_id=result_id, llm_status=LLMStatus.RATE_LIMITED.value,
-            provider=settings.LLM_PROVIDER,
-            summary="Daily suggestion limit reached. Try again tomorrow.",
+            provider=settings.LLM_PROVIDER, summary=quota_message(blocked),
         )
 
     asset = await db[Collections.MOCKUP_ASSETS].find_one({"asset_id": asset_id},

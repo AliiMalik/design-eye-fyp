@@ -7,6 +7,15 @@ Safe for the live service: nothing here is designed to exhaust memory (those
 probes run against a memory-capped local container instead). It creates two
 throwaway accounts on @designeye.dev and deletes everything they uploaded.
 Exit code is the number of failed checks.
+
+    SKIP_RATE=1   skip everything that spends the per-IP sign-in allowance: the
+                  per-email lockout probe (about a dozen failed logins against a
+                  throwaway unregistered address) and the 36-login brute-force
+                  check. Set it when running from a shared network, e.g. the
+                  venue's Wi-Fi during the open house.
+
+The oversized-upload probe declares a 64 MB body and sends none of it, so it
+costs a few hundred bytes whatever the cap is.
 """
 
 from __future__ import annotations
@@ -15,11 +24,14 @@ import io
 import os
 import random
 import secrets
+import socket
+import ssl
 import sys
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from struct import pack
+from urllib.parse import urlsplit
 
 import httpx
 from PIL import Image, ImageDraw
@@ -137,6 +149,45 @@ def wait_task(user: dict, task_id: str, timeout: float = 240) -> dict:
     return {"status": "timeout"}
 
 
+def raw_request(method: str, path: str, headers: dict[str, str],
+                timeout: float = 20.0) -> tuple[int, dict[str, str], bytes]:
+    """One request over a bare socket, so the headers can claim a body that is
+    never sent (httpx insists on sending what Content-Length promises).
+    Returns (status, lower-cased headers, body); status 0 means no answer."""
+    url = urlsplit(ROOT)
+    port = url.port or (443 if url.scheme == "https" else 80)
+    sock: socket.socket = socket.create_connection((url.hostname, port), timeout=timeout)
+    if url.scheme == "https":
+        sock = ssl.create_default_context().wrap_socket(sock, server_hostname=url.hostname)
+    lines = [f"{method} {path} HTTP/1.1", f"Host: {url.netloc}",
+             *(f"{k}: {v}" for k, v in headers.items()), "", ""]
+    data = b""
+    try:
+        sock.sendall("\r\n".join(lines).encode())
+        while True:
+            head, sep, rest = data.partition(b"\r\n\r\n")
+            if sep:
+                length = next((int(line.split(b":", 1)[1]) for line in head.split(b"\r\n")
+                               if line.lower().startswith(b"content-length:")), None)
+                if length is not None and len(rest) >= length:
+                    break
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    except OSError:
+        pass  # a timeout or reset; whatever arrived is parsed below
+    finally:
+        sock.close()
+    head, _, body = data.partition(b"\r\n\r\n")
+    if not head:
+        return 0, {}, b""
+    status_line, *header_lines = head.decode("latin-1").split("\r\n")
+    parsed = {k.strip().lower(): v.strip() for k, v in
+              (line.split(":", 1) for line in header_lines if ":" in line)}
+    return int(status_line.split()[1]), parsed, body
+
+
 def forge_jwt(payload: dict, alg: str = "HS256", key: bytes = b"wrong-secret") -> str:
     import base64, hashlib, hmac, json
     def b64(x: bytes) -> str:
@@ -176,8 +227,46 @@ def infra() -> None:
     r = c.get(f"{ROOT}/docs")
     if r.status_code == 200:
         info("API docs are public", f"{ROOT}/docs and /openapi.json")
-    r = c.get(f"{ROOT}/health")
-    info("server header", r.headers.get("server", "-"))
+
+    section("Security headers")
+    expected = {"x-content-type-options": "nosniff", "x-frame-options": "DENY",
+                "referrer-policy": "no-referrer"}
+    for label, r in (("health", c.get(f"{ROOT}/health")),
+                     ("a 401", c.get(f"{API}/projects")),
+                     ("a preflight", c.options(f"{API}/auth/login", headers={
+                         "Origin": WEB_ORIGIN, "Access-Control-Request-Method": "POST"}))):
+        missing = {k: r.headers.get(k) for k, v in expected.items() if r.headers.get(k) != v}
+        check(f"{label} carries nosniff / frame DENY / no-referrer", not missing, missing)
+        csp = r.headers.get("content-security-policy", "")
+        check(f"{label} has a restrictive CSP", "default-src 'none'" in csp
+              and "frame-ancestors 'none'" in csp, csp or "-")
+        check(f"{label} sets no Cross-Origin-Resource-Policy",
+              "cross-origin-resource-policy" not in r.headers, r.headers.get("cross-origin-resource-policy"))
+        server = r.headers.get("server", "")
+        check(f"{label} does not advertise uvicorn", "uvicorn" not in server.lower(), server)
+    r = c.get(f"{API}/projects")
+    check("API responses are Cache-Control: no-store",
+          r.headers.get("cache-control") == "no-store", r.headers.get("cache-control"))
+    if ROOT.startswith("https://"):
+        hsts = c.get(f"{ROOT}/health").headers.get("strict-transport-security", "")
+        check("HSTS is sent over https", hsts.startswith("max-age="), hsts or "-")
+
+    section("Request size cap")
+    api_path = urlsplit(API).path
+    t0 = time.time()
+    status, headers, body = raw_request("POST", f"{api_path}/upload", {
+        "Content-Type": "multipart/form-data; boundary=x",
+        "Content-Length": str(64 * 1024 * 1024), "Origin": WEB_ORIGIN,
+        "Connection": "close"})
+    check(f"a declared 64 MB upload is refused with 413 before it is sent "
+          f"({time.time() - t0:.1f}s)",
+          status == 413 and b"too large" in body,
+          (status, body[:90]) if status else "no answer: the cap did not fire, or a proxy "
+                                              "is waiting for the body")
+    if status == 413:
+        check("the 413 is readable by the web app (CORS header present)",
+              headers.get("access-control-allow-origin") == WEB_ORIGIN,
+              headers.get("access-control-allow-origin"))
 
 
 def auth(A: dict) -> None:
@@ -198,7 +287,9 @@ def auth(A: dict) -> None:
     ]
     for body, label in bad:
         r = c.post(f"{API}/auth/register", json=body)
-        check(f"register rejects {label} with 422", r.status_code == 422, r.status_code)
+        # The 1 MB body sits at the JSON size cap; either refusal is correct.
+        ok = r.status_code in ((413, 422) if label == "1 MB name" else (422,))
+        check(f"register rejects {label} with 422", ok, r.status_code)
     r = c.post(f"{API}/auth/register", content=b"{not json", headers={"Content-Type": "application/json"})
     check("register with broken JSON is 422", r.status_code == 422, r.status_code)
 
@@ -503,15 +594,57 @@ def sessions(A: dict) -> None:
         A["H"] = {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
+def lockout() -> None:
+    """Per-email lockout, on an address that was never registered.
+
+    Stops at the first 429, so it costs at most LOCKOUT_PROBE failed logins
+    (the server default locks after 10).
+    """
+    section("Per-email login lockout")
+    email = f"e2e.suite.lockout.{secrets.token_hex(4)}@designeye.dev"
+    codes: list[int] = []
+    locked = None
+    for _ in range(int(os.environ.get("LOCKOUT_PROBE", "15"))):
+        r = c.post(f"{API}/auth/login", json={"email": email, "password": "Wrong-pass-1"})
+        codes.append(r.status_code)
+        if r.status_code == 429:
+            locked = r
+            break
+    check("repeated failures for one address end in 429", locked is not None, codes)
+    if locked is None:
+        return
+    detail = (locked.json() or {}).get("detail", "")
+    check(f"the 429 is the email lockout after {len(codes) - 1} failures, not the IP limit",
+          "sign-in attempts" in detail and len(codes) > 2, (len(codes), detail[:80]))
+    check("the lockout 429 carries Retry-After", locked.headers.get("retry-after", "").isdigit(),
+          locked.headers.get("retry-after"))
+    r = c.post(f"{API}/auth/login", json={"email": email, "password": PW})
+    check("any password is refused while locked", r.status_code == 429, r.status_code)
+    other = f"e2e.suite.lockout.{secrets.token_hex(4)}@designeye.dev"
+    r = c.post(f"{API}/auth/login", json={"email": other, "password": "Wrong-pass-1"})
+    check("another address from the same IP is unaffected (401)", r.status_code == 401, r.status_code)
+
+
 def rate_limit() -> None:
     section("Brute-force protection")
     email = f"e2e.suite.rate.{secrets.token_hex(3)}@designeye.dev"
-    codes = [c.post(f"{API}/auth/login", json={"email": email, "password": "Wrong-pass-1"}).status_code
-             for _ in range(36)]
-    check("36 rapid logins trip the limiter (429)", 429 in codes, sorted(set(codes)))
-    spoof = [c.post(f"{API}/auth/login", json={"email": email, "password": "Wrong-pass-1"},
-                    headers={"X-Forwarded-For": f"10.{i}.{i}.{i}"}).status_code for i in range(5)]
+    replies = [c.post(f"{API}/auth/login", json={"email": email, "password": "Wrong-pass-1"})
+               for _ in range(36)]
+    codes = [r.status_code for r in replies]
+    # The per-email lockout answers 429 after ten of these as well, so only a
+    # 429 WITHOUT its wording proves the per-IP limiter fired.
+    ip_limited = [r for r in replies if r.status_code == 429 and "sign-in attempts" not in r.text]
+    check("36 rapid logins trip the per-IP limiter (429)", bool(ip_limited), sorted(set(codes)))
+    # A fresh address, so the only thing that can answer 429 is the IP limit
+    # (the first address is locked out by now as well).
+    fresh = f"e2e.suite.rate.{secrets.token_hex(3)}@designeye.dev"
+    spoofed = [c.post(f"{API}/auth/login", json={"email": fresh, "password": "Wrong-pass-1"},
+                      headers={"X-Forwarded-For": f"10.{i}.{i}.{i}"}) for i in range(5)]
+    spoof = [x.status_code for x in spoofed]
     check("a spoofed X-Forwarded-For does not reset the limiter", all(x == 429 for x in spoof), spoof)
+    body = spoofed[-1].json() if spoofed[-1].status_code == 429 else {}
+    check("the IP-limit 429 uses the normal error shape and hides the limit",
+          set(body) == {"detail"} and "minute" not in body.get("detail", ""), body)
 
 
 def cleanup(users: list[dict]) -> None:
@@ -540,6 +673,7 @@ def main() -> int:
         flows_and_ai(A)
         sessions(A)
         if not SKIP_RATE:
+            lockout()
             rate_limit()
     finally:
         cleanup([A, B])

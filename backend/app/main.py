@@ -6,16 +6,17 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.api.v1.auth import limiter
 from app.api.v1.router import api_router
 from app.config import settings
+from app.core.handlers import unhandled_exception_handler, validation_exception_handler
+from app.core.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
+from app.core.ratelimit import limiter, rate_limit_exceeded_handler
 from app.db.indexes import ensure_indexes
 from app.db.mongo import close_mongo_connection, connect_to_mongo
 from app.ml.inference import get_model_meta, load_model
@@ -36,6 +37,8 @@ async def lifespan(app: FastAPI):
     logger.info("Starting %s v%s (env=%s, dev_mode=%s)",
                 settings.APP_NAME, settings.APP_VERSION,
                 settings.APP_ENV, settings.DEV_MODE)
+    if settings.EXPOSE_RESET_TOKEN and not settings.expose_reset_token:
+        logger.warning("EXPOSE_RESET_TOKEN is set but ignored: APP_ENV is production")
 
     try:
         db = await connect_to_mongo()
@@ -80,8 +83,16 @@ app = FastAPI(
 )
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
 
+# Order matters; the last one added runs first. The size cap sits inside CORS
+# so a 413 still carries Access-Control-Allow-Origin and the browser can read
+# it; the security headers sit outside everything, preflights included.
+UPLOAD_PATHS = (f"{API_PREFIX}/upload", f"{API_PREFIX}/upload/batch",
+                f"{API_PREFIX}/auth/me/avatar")
+app.add_middleware(BodySizeLimitMiddleware, upload_paths=UPLOAD_PATHS)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,   # explicit allow-list, never "*"
@@ -89,19 +100,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(api_router, prefix=API_PREFIX)
-
-
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Log the detail server-side, return an opaque 500 to the client."""
-    logger.error("Unhandled error on %s %s: %s", request.method, request.url.path, exc,
-                 exc_info=True)
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "An internal error occurred. Please try again."},
-    )
 
 
 if settings.STORAGE_BACKEND == "local":

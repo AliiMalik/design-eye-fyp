@@ -8,6 +8,12 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 
 PASSWORD_MIN = 8
 PASSWORD_MAX = 72  # bcrypt's hard limit, in bytes
+# Fields that are only ever compared, never stored, still need a ceiling: an
+# unbounded string is parsed and hashed whatever its size. These sit far above
+# any real value -- a password over PASSWORD_MAX bytes simply fails to match,
+# so login keeps answering "invalid email or password" rather than a 422.
+TYPED_PASSWORD_MAX_CHARS = 1024
+TOKEN_MAX_CHARS = 4096
 
 
 def _validate_password(v: str) -> str:
@@ -33,15 +39,15 @@ class RegisterRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=TYPED_PASSWORD_MAX_CHARS)
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str = Field(max_length=TOKEN_MAX_CHARS)
 
 
 class LogoutRequest(BaseModel):
-    refresh_token: str | None = None
+    refresh_token: str | None = Field(default=None, max_length=TOKEN_MAX_CHARS)
 
 
 class ResetPasswordRequest(BaseModel):
@@ -63,7 +69,7 @@ class ResetRequestResponse(BaseModel):
 
 
 class ConfirmResetRequest(BaseModel):
-    token: str
+    token: str = Field(max_length=TOKEN_MAX_CHARS)
     new_password: str
 
     @field_validator("new_password")
@@ -73,7 +79,7 @@ class ConfirmResetRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=TYPED_PASSWORD_MAX_CHARS)
     new_password: str
 
     @field_validator("new_password")

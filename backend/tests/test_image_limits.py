@@ -78,9 +78,13 @@ def test_flow_pages_share_one_budget() -> None:
 
 
 def test_svg_declaring_a_huge_canvas_is_refused_cheaply() -> None:
-    pytest.importorskip("cairosvg")
+    # importorskip only catches ImportError. With cairosvg installed but no
+    # native libcairo (a Windows dev box), importing cairosvg raises OSError.
     try:
         import cairocffi  # noqa: F401
+        import cairosvg  # noqa: F401
+    except ImportError:
+        pytest.skip("cairosvg not installed")
     except OSError:
         pytest.skip("cairo native library unavailable")
     svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="15000" height="15000"/>'
