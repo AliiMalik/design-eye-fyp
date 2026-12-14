@@ -7,7 +7,8 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --project=desktop-chrome",
+    "test:e2e:mobile": "playwright test --project=iphone-safari --project=android-chrome"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

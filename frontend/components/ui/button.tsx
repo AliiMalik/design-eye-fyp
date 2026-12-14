@@ -30,7 +30,8 @@ const buttonVariants = cva(
         danger: "bg-danger text-white hover:opacity-90",
       },
       size: {
-        sm: "h-9 rounded-full px-4 text-[13px]",
+        // 36px suits a mouse; a fingertip gets 40 wherever the pointer is coarse.
+        sm: "h-9 rounded-full px-4 text-[13px] pointer-coarse:h-10",
         md: "h-11 rounded-full px-6 text-sm",
         lg: "h-14 rounded-full px-8 text-base",
         icon: "h-10 w-10 rounded-full",

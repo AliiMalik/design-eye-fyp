@@ -102,6 +102,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       onClick={() => setTheme(isDark ? "light" : "dark")}
       className={cn(
         "relative inline-flex h-9 w-9 items-center justify-center rounded-full",
+        "pointer-coarse:h-10 pointer-coarse:w-10",
         "ring-1 ring-[var(--color-hairline-strong)] text-[var(--color-ink-2)]",
         "transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]",
         "hover:bg-[var(--color-shell)] active:scale-95",

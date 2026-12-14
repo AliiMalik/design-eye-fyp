@@ -320,7 +320,7 @@ function UploadFlow() {
                     type="button"
                     onClick={pasteFromClipboard}
                     className={cn(
-                      "inline-flex items-center gap-2 rounded-xl px-3.5 py-2",
+                      "inline-flex items-center gap-2 rounded-xl px-3.5 py-2 pointer-coarse:min-h-10",
                       "text-[13px] font-medium text-[var(--color-ink)]",
                       "bg-[var(--color-surface-2)] ring-1 ring-[var(--color-hairline)]",
                       "transition-colors duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
@@ -330,7 +330,8 @@ function UploadFlow() {
                     <ClipboardPaste size={15} strokeWidth={1.5} />
                     Paste screenshot
                   </button>
-                  <p className="text-[12px] text-[var(--color-muted)]">
+                  {/* A keyboard shortcut means nothing on a phone. */}
+                  <p className="text-[12px] text-[var(--color-muted)] pointer-coarse:hidden">
                     or press{" "}
                     <kbd className="rounded-md bg-[var(--color-surface-2)] px-1.5 py-0.5 font-sans text-[11px] font-medium ring-1 ring-[var(--color-hairline)]">
                       {modKey}
@@ -388,7 +389,7 @@ function UploadFlow() {
                           type="button"
                           aria-label="Remove file"
                           onClick={reset}
-                          className="rounded-lg p-2 text-[var(--color-faint)] transition-colors hover:text-red-500"
+                          className="rounded-lg p-2 text-[var(--color-faint)] transition-colors hover:text-red-500 pointer-coarse:p-3"
                         >
                           <X size={16} strokeWidth={1.5} />
                         </button>

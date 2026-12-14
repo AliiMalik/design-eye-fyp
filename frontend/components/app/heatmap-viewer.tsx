@@ -270,13 +270,14 @@ export function HeatmapViewer({
         ) : null}
       </div>
 
-      {/* zoom controls */}
+      {/* zoom controls -- the only way to zoom on a phone, where there is no
+          Ctrl + scroll, so they get a fingertip's room on a touch screen. */}
       <div className="absolute bottom-4 left-4 flex flex-col overflow-hidden rounded-xl bg-[var(--color-surface)]/90 ring-1 ring-[var(--color-hairline)] backdrop-blur-xl">
         <button
           type="button"
           aria-label="Zoom in"
           onClick={() => zoomBy(0.5)}
-          className="p-2.5 text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-shell)]"
+          className="flex items-center justify-center p-2.5 text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-shell)] pointer-coarse:h-10 pointer-coarse:w-10"
         >
           <Plus size={15} strokeWidth={1.5} />
         </button>
@@ -284,7 +285,7 @@ export function HeatmapViewer({
           type="button"
           aria-label="Zoom out"
           onClick={() => zoomBy(-0.5)}
-          className="border-t border-[var(--color-hairline)] p-2.5 text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-shell)]"
+          className="border-t border-[var(--color-hairline)] flex items-center justify-center p-2.5 text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-shell)] pointer-coarse:h-10 pointer-coarse:w-10"
         >
           <Minus size={15} strokeWidth={1.5} />
         </button>
@@ -292,7 +293,7 @@ export function HeatmapViewer({
           type="button"
           aria-label="Reset view"
           onClick={() => applyTransform(IDENTITY)}
-          className="border-t border-[var(--color-hairline)] p-2.5 text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-shell)]"
+          className="border-t border-[var(--color-hairline)] flex items-center justify-center p-2.5 text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-shell)] pointer-coarse:h-10 pointer-coarse:w-10"
         >
           <RotateCcw size={15} strokeWidth={1.5} />
         </button>

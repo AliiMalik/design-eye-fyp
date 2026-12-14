@@ -233,18 +233,21 @@ export default function ResultPage() {
           <Bezel>
             <div className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                {/* Five tabs are wider than a phone. Left unconstrained they
-                    pushed the whole page into horizontal scroll at 375px; now
-                    the strip scrolls within itself and the body never does.
-                    min-w-0 is required or the flex child refuses to shrink. */}
-                <div className="-mx-1 flex min-w-0 max-w-full snap-x overflow-x-auto rounded-full bg-[var(--color-shell)] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {/* Five tabs are wider than a phone. A strip that scrolled
+                    within itself kept the page from scrolling sideways, but with
+                    its scrollbar hidden "Watch the replay" and "Original" sat
+                    off-screen at 375px with nothing to say they existed. They
+                    wrap instead; the radius reads as a pill on one row and a
+                    rounded panel on two. */}
+                <div className="flex min-w-0 max-w-full flex-wrap gap-0.5 rounded-[1.25rem] bg-[var(--color-shell)] p-1">
                   {MODES.map((m) => (
                     <button
                       key={m.key}
                       type="button"
+                      aria-pressed={mode === m.key}
                       onClick={() => setMode(m.key)}
                       className={cn(
-                        "shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5",
+                        "shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 pointer-coarse:min-h-10",
                         "text-[12.5px] font-medium",
                         "transition-all duration-400 ease-[cubic-bezier(0.32,0.72,0,1)]",
                         mode === m.key
@@ -333,7 +336,12 @@ export default function ResultPage() {
               </div>
               {mode !== "scanpath" ? (
                 <p className="mt-2 text-[11px] text-[var(--color-faint)]">
-                  Ctrl/⌘ + scroll to zoom, drag to pan when zoomed in.
+                  <span className="pointer-coarse:hidden">
+                    Ctrl/⌘ + scroll to zoom, drag to pan when zoomed in.
+                  </span>
+                  <span className="hidden pointer-coarse:inline">
+                    Use + and − to zoom, then drag with one finger to pan.
+                  </span>
                 </p>
               ) : null}
             </div>

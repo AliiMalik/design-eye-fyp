@@ -34,8 +34,13 @@ export function SiteNav() {
 
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    if (open) document.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "";
+      document.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
@@ -56,7 +61,9 @@ export function SiteNav() {
         >
           <Link href="/" className="flex items-center gap-2.5 pl-1">
             <Logo size={26} />
-            <Wordmark />
+            {/* On a 320px phone the wordmark and the call to action cannot share
+                the bar; the mark stays, and the name stays for screen readers. */}
+            <Wordmark className="max-[359px]:sr-only" />
           </Link>
 
           <div className="ml-4 hidden items-center gap-1 md:flex">
@@ -99,7 +106,7 @@ export function SiteNav() {
               aria-label={open ? "Close menu" : "Open menu"}
               aria-expanded={open}
               onClick={() => setOpen((v) => !v)}
-              className="relative ml-1 flex h-9 w-9 items-center justify-center rounded-full ring-1 ring-[var(--color-hairline-strong)] md:hidden"
+              className="relative ml-1 flex h-9 w-9 items-center justify-center rounded-full ring-1 ring-[var(--color-hairline-strong)] pointer-coarse:h-10 pointer-coarse:w-10 md:hidden"
             >
               {/* Two bars that rotate into a true X, not a swap. */}
               <motion.span

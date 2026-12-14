@@ -357,7 +357,7 @@ function CompareView() {
                     type="button"
                     onClick={() => setMode(m)}
                     className={cn(
-                      "rounded-full px-3.5 py-1.5 text-[12.5px] font-medium capitalize",
+                      "rounded-full px-3.5 py-1.5 text-[12.5px] font-medium capitalize pointer-coarse:min-h-10",
                       "transition-all duration-400 ease-[cubic-bezier(0.32,0.72,0,1)]",
                       mode === m
                         ? "bg-[var(--color-surface)] text-[var(--color-ink)] shadow-[var(--shadow-ambient)]"
@@ -376,7 +376,7 @@ function CompareView() {
                   setShared(IDENTITY);
                 }}
                 className={cn(
-                  "flex items-center gap-2 rounded-full px-4 py-2 text-[12.5px] font-medium",
+                  "flex items-center gap-2 rounded-full px-4 py-2 text-[12.5px] font-medium pointer-coarse:min-h-10",
                   "ring-1 transition-all duration-400",
                   synced
                     ? "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-400/20"

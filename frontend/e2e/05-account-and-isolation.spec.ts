@@ -4,6 +4,7 @@ import {
   API_URL,
   apiToken,
   fixture,
+  logOutViaUi,
   loginViaUi,
   registerViaApi,
   uploadAndWaitForResult,
@@ -64,7 +65,7 @@ test.describe("privacy between accounts", () => {
     });
     expect(res.status()).toBe(403);
 
-    await page.getByRole("button", { name: "Log out" }).click();
+    await logOutViaUi(page);
     await loginViaUi(page, intruder);
     await page.goto(`/results/${assetId}`);
     await expect(page.getByRole("heading", { name: "This analysis belongs to another account" })).toBeVisible();

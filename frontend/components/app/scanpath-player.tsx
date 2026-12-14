@@ -312,6 +312,7 @@ export function ScanpathPlayer({
               onClick={() => setSpeed(s)}
               className={cn(
                 "rounded-full px-3 py-1 text-[12px] font-medium",
+                "pointer-coarse:min-h-10 pointer-coarse:min-w-10",
                 "transition-all duration-400 ease-[cubic-bezier(0.32,0.72,0,1)]",
                 speed === s
                   ? "bg-[var(--color-surface)] text-[var(--color-ink)] shadow-[var(--shadow-ambient)]"

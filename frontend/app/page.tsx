@@ -77,7 +77,11 @@ export default function LandingPage() {
           <div className="mx-auto grid max-w-[78rem] items-center gap-16 lg:grid-cols-[1.12fr_1.1fr] lg:gap-14">
             <div>
               <Reveal delay={0.06}>
-                <h1 className="mt-7 font-display text-[2.5rem] font-bold leading-[1.05] tracking-[-0.03em] sm:text-[3.1rem] lg:text-[3.35rem]">
+                {/* The second line never wraps, so below ~420px it has to shrink
+                    with the screen: at a fixed 2.5rem it set the hero column's
+                    width and pushed the heading, copy and buttons off a 375px
+                    phone, where main's overflow-x-clip silently cut them. */}
+                <h1 className="mt-7 font-display text-[length:clamp(1.75rem,9.4vw,2.5rem)] font-bold leading-[1.05] tracking-[-0.03em] sm:text-[3.1rem] lg:text-[3.35rem]">
                   See your design
                   <br />
                   <span className="text-gradient whitespace-nowrap italic">

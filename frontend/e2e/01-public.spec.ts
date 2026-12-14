@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { API_URL } from "./helpers";
+import { API_URL, siteNavLink, siteThemeToggle } from "./helpers";
 
 test.describe("public site", () => {
   test("the API is up and the model is loaded", async ({ request }) => {
@@ -16,11 +16,17 @@ test.describe("public site", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toContainText("through users");
     await expect(page.getByRole("link", { name: "Get started free" })).toBeVisible();
-    await expect(page.getByRole("navigation").getByRole("link", { name: "Log in" })).toBeVisible();
 
     await page.getByRole("link", { name: "Get started free" }).click();
     await expect(page).toHaveURL(/\/register$/);
     await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+
+    // On a phone the nav's Log in lives in the menu; it must still get there.
+    await page.goto("/");
+    const login = await siteNavLink(page, "Log in");
+    await expect(login).toBeVisible();
+    await login.click();
+    await expect(page).toHaveURL(/\/login$/);
   });
 
   test("every in-page anchor on the landing page points at a section that exists", async ({ page }) => {
@@ -42,7 +48,7 @@ test.describe("public site", () => {
 
   test("dark theme toggle works and survives a reload", async ({ page }) => {
     await page.goto("/");
-    const toggle = page.getByRole("button", { name: "Switch to dark theme" });
+    const toggle = await siteThemeToggle(page, "dark");
     // The icon only renders once React has hydrated; a click before that lands
     // on server HTML with no handler attached.
     await expect(toggle.locator("svg")).toBeVisible();
@@ -50,7 +56,7 @@ test.describe("public site", () => {
     await expect(page.locator("html")).toHaveClass(/dark/);
     await page.reload();
     await expect(page.locator("html")).toHaveClass(/dark/);
-    await page.getByRole("button", { name: /Switch to light theme/ }).click();
+    await (await siteThemeToggle(page, "light")).click();
     await expect(page.locator("html")).not.toHaveClass(/dark/);
   });
 });

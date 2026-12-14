@@ -2,12 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   API_URL,
+  analysedAsset,
   apiToken,
-  fixture,
+  logOutViaUi,
   loginViaUi,
   registerViaApi,
   type TestUser,
 } from "./helpers";
+import { settle } from "./screen-checks";
 
 /**
  * The ways a live deployment breaks that the journey specs don't exercise:
@@ -35,34 +37,6 @@ function watchErrors(page: Page): string[] {
 
 async function horizontalOverflow(page: Page): Promise<number> {
   return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-}
-
-async function settle(page: Page): Promise<void> {
-  await page.waitForLoadState("networkidle").catch(() => undefined);
-  await page.waitForTimeout(400);
-}
-
-/** Upload one design through the API and return its id once analysed. */
-async function analysedAsset(page: Page, user: TestUser): Promise<string> {
-  const token = await apiToken(page.request, user);
-  const fs = await import("node:fs");
-  const res = await page.request.post(`${API_URL}/upload`, {
-    headers: { Authorization: `Bearer ${token}` },
-    multipart: {
-      file: { name: "dashboard.png", mimeType: "image/png", buffer: fs.readFileSync(fixture("dashboard.png")) },
-    },
-  });
-  expect(res.status(), await res.text()).toBe(202);
-  const { asset_id: assetId, task_id: taskId } = (await res.json()) as { asset_id: string; task_id: string };
-  await expect
-    .poll(async () => {
-      const s = await page.request.get(`${API_URL}/status/${taskId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      return ((await s.json()) as { status: string }).status;
-    }, { timeout: 180_000, intervals: [2_000] })
-    .toBe("complete");
-  return assetId;
 }
 
 test.describe("public pages", () => {
@@ -105,7 +79,7 @@ test.describe("signed in", () => {
   test.beforeAll(async ({ browser }) => {
     const page = await browser.newPage();
     user = await registerViaApi(page.request, "hardening");
-    assetId = await analysedAsset(page, user);
+    assetId = await analysedAsset(page.request, user);
     await page.close();
   });
 
@@ -241,7 +215,7 @@ test.describe("signed in", () => {
     await loginViaUi(page, user);
     await page.goto("/dashboard");
     await settle(page);
-    await page.getByRole("button", { name: /log out|sign out/i }).first().click();
+    await logOutViaUi(page);
     await expect(page).toHaveURL(/\/(login)?$/, { timeout: 15_000 });
     await page.goBack();
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });

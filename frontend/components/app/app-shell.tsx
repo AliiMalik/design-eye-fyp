@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { UserAvatar } from "@/components/app/user-avatar";
@@ -37,11 +37,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
   const user = useAuthStore((s) => s.user);
   const refreshToken = useAuthStore((s) => s.refreshToken);
   const clear = useAuthStore((s) => s.clear);
 
   useEffect(() => setMobileOpen(false), [pathname]);
+
+  // The drawer is a modal on a phone: Escape dismisses it, the page behind it
+  // stops scrolling under the backdrop, and focus moves in and back out so a
+  // keyboard or switch user is never left on a control the backdrop covers.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const toggle = toggleRef.current;
+    drawerRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+      toggle?.focus({ preventScroll: true });
+    };
+  }, [mobileOpen]);
+
+  // A field focused from below -- "previous" on a phone keyboard -- is scrolled
+  // to the top edge, right under the sticky header. Padding the root scroller
+  // keeps it clear in Chrome and Safari alike (WebKit ignores scroll-margin on
+  // the field for focus). Only the workspace has a sticky bar, so it lives here.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.scrollPaddingTop = "5rem";
+    return () => {
+      root.style.scrollPaddingTop = "";
+    };
+  }, []);
+
+  // Tapping the page you are already on changes no pathname, so the effect
+  // above never fires and the drawer would stay open over the page.
+  const closeDrawer = () => setMobileOpen(false);
 
   const logout = async () => {
     try {
@@ -56,7 +93,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const sidebar = (
     <div className="flex h-full flex-col bg-navy-900 px-4 py-6 text-white">
-      <Link href="/dashboard" className="flex items-center gap-2.5 px-2">
+      <Link href="/dashboard" onClick={closeDrawer} className="flex items-center gap-2.5 px-2">
         <Logo size={26} tone="light" />
         <Wordmark onDark />
       </Link>
@@ -73,6 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              onClick={closeDrawer}
               className={cn(
                 "relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px]",
                 "transition-colors duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
@@ -96,6 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="mt-auto space-y-1 border-t border-white/10 pt-5">
         <Link
           href="/settings"
+          onClick={closeDrawer}
           className={cn(
             "flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-colors duration-300",
             pathname === "/settings"
@@ -143,7 +182,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setMobileOpen(false)}
             />
             <motion.aside
-              className="fixed inset-y-0 left-0 z-50 w-[15.5rem] lg:hidden"
+              id="app-drawer"
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation"
+              tabIndex={-1}
+              className="fixed inset-y-0 left-0 z-50 w-[15.5rem] focus:outline-none lg:hidden"
               initial={{ x: "-100%" }}
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
@@ -157,11 +202,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col lg:pl-[15.5rem]">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-[var(--color-hairline)] bg-[var(--color-surface)]/85 px-4 py-3 backdrop-blur-xl sm:px-7">
+          {/* 40px square: it is the only way to navigate on a phone. */}
           <button
+            ref={toggleRef}
             type="button"
             aria-label="Open navigation"
+            aria-expanded={mobileOpen}
+            aria-controls="app-drawer"
             onClick={() => setMobileOpen((v) => !v)}
-            className="rounded-xl p-2 text-[var(--color-ink-2)] ring-1 ring-[var(--color-hairline-strong)] lg:hidden"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--color-ink-2)] ring-1 ring-[var(--color-hairline-strong)] lg:hidden"
           >
             {mobileOpen ? <X size={17} strokeWidth={1.5} /> : <Menu size={17} strokeWidth={1.5} />}
           </button>

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { API_URL, PASSWORD, loginViaUi, registerViaApi, uniqueEmail } from "./helpers";
+import { API_URL, PASSWORD, logOutViaUi, loginViaUi, registerViaApi, uniqueEmail } from "./helpers";
 
 test.describe("accounts", () => {
   test("sign up, finish the welcome step, log out and log back in", async ({ page }) => {
@@ -20,7 +20,7 @@ test.describe("accounts", () => {
     await expect(page).toHaveURL(/\/dashboard/);
     await expect(page.getByRole("heading", { name: /Welcome, Open/ })).toBeVisible();
 
-    await page.getByRole("button", { name: "Log out" }).click();
+    await logOutViaUi(page);
     await expect(page).toHaveURL(/\/(login|$)/);
 
     // The protected pages are closed again once the session is gone.
