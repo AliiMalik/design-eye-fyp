@@ -78,19 +78,51 @@ check("reports signed in", res.signedIn === true);
 check("names the account", res.email === "a@b.com", res.email);
 check("still no token in the reply", !("token" in res));
 
+const LIVE_SITE = "https://design-eye-fyp.vercel.app";
+const LIVE_API = "https://designeye-api.azurewebsites.net/api/v1";
+const askFrom = (origin, msg) => new Promise((resolve) => external(msg, { origin }, resolve));
+
 console.log("\n4. CONNECT adopts the site's session");
 store = {};
-res = await ask({
+res = await askFrom(LIVE_SITE, {
   type: "CONNECT",
   token: "site-token",
   user: { email: "ali@designeye.dev" },
-  apiBase: "https://api.example.com/api/v1",
+  apiBase: LIVE_API,
 });
-check("accepted", res.ok === true);
+check("accepted", res.ok === true, res.error);
 check("token stored", store.token === "site-token", String(store.token));
 check("user stored", store.user?.email === "ali@designeye.dev");
-check("server address stored", store.apiBase === "https://api.example.com/api/v1", store.apiBase);
-check("no website address invented without a sender", !("webBase" in store));
+check("server address stored", store.apiBase === LIVE_API, store.apiBase);
+
+store = {};
+res = await ask({ type: "CONNECT", token: "t", user: { email: "a@b.com" } });
+check("no website address invented without a sender", res.ok === true && !("webBase" in store));
+
+store = {};
+res = await askFrom("http://localhost:3000", {
+  type: "CONNECT", token: "local", apiBase: "http://localhost:8000/api/v1/",
+});
+check("a local site may name a local server", res.ok === true &&
+      store.apiBase === "http://localhost:8000/api/v1", String(store.apiBase));
+
+console.log("\n4b. a site cannot redirect where tokens, captures and passwords go");
+for (const [origin, apiBase, why] of [
+  [LIVE_SITE, "https://evil.example/api/v1", "the live site naming another server"],
+  [LIVE_SITE, "http://localhost:8000/api/v1", "the live site naming a local server"],
+  ["http://localhost:3000", "https://evil.example/api/v1", "a local site naming a remote server"],
+  [undefined, "https://evil.example/api/v1", "no sender origin at all"],
+  [LIVE_SITE, "javascript:alert(1)", "a non-http address"],
+  ["http://localhost:3000", "file:///etc/passwd", "a local site naming a file"],
+]) {
+  store = { token: "keep-me", apiBase: "http://localhost:8000/api/v1" };
+  res = await askFrom(origin, { type: "CONNECT", token: "attacker", apiBase });
+  check(`refused: ${why}`, res.ok === false && store.token === "keep-me" &&
+        store.apiBase === "http://localhost:8000/api/v1", res.error);
+}
+store = { token: "keep-me" };
+res = await askFrom(LIVE_SITE, { type: "CONNECT", token: { forged: true } });
+check("refused: a token that is not a string", res.ok === false && store.token === "keep-me");
 
 store = {};
 res = await new Promise((resolve) => external(

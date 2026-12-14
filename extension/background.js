@@ -189,6 +189,29 @@ async function analyseImage({ dataUrl, filename }) {
   return { result, slices: 1, site: PASTED_PROJECT, title: filename, url: "" };
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The server a connecting site may point the extension at, or null to refuse.
+ *
+ * Whatever apiBase holds is sent the session token on every request, a
+ * screenshot of the user's tab on every capture, and the password typed into
+ * this popup's sign-in form. A page that could name it freely -- the live site
+ * after an XSS, or any app on localhost:3000 -- could quietly redirect all
+ * three. So the live site may only name the live API, and a site on this
+ * machine only a server on this machine (or the live API).
+ */
+function allowedApiBase(apiBase, senderOrigin) {
+  let api;
+  try { api = new URL(apiBase); } catch { return null; }
+  const address = api.href.replace(/\/+$/, "");
+  if (address === DEFAULT_API) return address;
+  let site = null;
+  try { site = new URL(senderOrigin); } catch { /* no usable origin */ }
+  const isLocal = (u) => !!u && /^https?:$/.test(u.protocol) && LOCAL_HOSTS.has(u.hostname);
+  return isLocal(site) && isLocal(api) ? address : null;
+}
+
 /**
  * Messages from the DesignEye website itself.
  *
@@ -217,7 +240,13 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
         // The site is signed in already; adopting its session is what stops the
         // extension and the web app drifting onto different accounts, which
         // produced a baffling "belongs to another account" further downstream.
-        if (!msg.token) throw new Error("No session was supplied.");
+        if (typeof msg.token !== "string" || !msg.token) {
+          throw new Error("No session was supplied.");
+        }
+        const apiBase = msg.apiBase == null ? null : allowedApiBase(msg.apiBase, sender?.origin);
+        if (msg.apiBase != null && !apiBase) {
+          throw new Error("This site cannot point the extension at that server.");
+        }
         // The site's own address, as Chrome reports it (only origins listed in
         // externally_connectable get here). Deployed, the API and the website
         // live on different domains, so "open the full result" cannot be
@@ -226,7 +255,7 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
         await chrome.storage.local.set({
           token: msg.token,
           user: msg.user || null,
-          ...(msg.apiBase ? { apiBase: msg.apiBase } : {}),
+          ...(apiBase ? { apiBase } : {}),
           ...(webBase ? { webBase } : {}),
         });
         return { ok: true, email: msg.user?.email || null };
