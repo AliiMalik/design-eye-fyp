@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowUpRight, Eye, FolderPlus, Layers, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ArrowUpRight, Eye, Layers, RefreshCw, Search, Trash2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { ClarityPill } from "@/components/app/clarity-gauge";
+import { ProjectBar } from "@/components/app/project-bar";
 import { Bezel } from "@/components/ui/bezel";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,11 +19,12 @@ import {
   Stagger,
   StaggerItem,
 } from "@/components/ui/primitives";
+import { Select } from "@/components/ui/select";
 import {
+  useAllResults,
   useBatches,
-  useCreateProject,
+  useDashboard,
   useDeleteResult,
-  useProjects,
   useRerun,
   useResults,
 } from "@/hooks/use-api";
@@ -36,38 +38,50 @@ const STATUS_TONE = {
 } as const;
 
 const PAGE_SIZE = 8;
+const FLOWS_COLLAPSED = 6;
 
 export default function ProjectsPage() {
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [creating, setCreating] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [allFlows, setAllFlows] = useState(false);
 
-  const { data, isLoading } = useResults(page, PAGE_SIZE);
-  const { data: projectData } = useProjects(1, 100);
-  const { data: batchData } = useBatches(1, 6);
-  const createProject = useCreateProject();
+  // The server pages the history but cannot search it, so a filter needs every
+  // row: filtering one page reported "No matches" for designs on the next.
+  const search = query.trim().toLowerCase();
+  const filtering = search !== "" || statusFilter !== "all";
+  const pageQuery = useResults(page, PAGE_SIZE);
+  const allQuery = useAllResults(filtering);
+  const { data: stats } = useDashboard();
+  const { data: batchData } = useBatches(1, allFlows ? 100 : FLOWS_COLLAPSED);
   const rerun = useRerun();
   const remove = useDeleteResult();
 
-  const rows = useMemo(() => {
-    let items = data?.results ?? [];
-    if (query.trim()) {
-      const q = query.toLowerCase();
-      items = items.filter((r) => r.original_filename.toLowerCase().includes(q));
-    }
-    if (statusFilter !== "all") items = items.filter((r) => r.status === statusFilter);
-    return items;
-  }, [data, query, statusFilter]);
+  const matches = useMemo(
+    () =>
+      (allQuery.data ?? []).filter(
+        (r) =>
+          (search === "" || r.original_filename.toLowerCase().includes(search)) &&
+          (statusFilter === "all" || r.status === statusFilter),
+      ),
+    [allQuery.data, search, statusFilter],
+  );
 
-  const totalPages = Math.max(1, Math.ceil((data?.total_count ?? 0) / PAGE_SIZE));
-  const avgClarity = useMemo(() => {
-    const scored = (data?.results ?? []).filter((r) => r.clarity_score !== null);
-    if (scored.length === 0) return null;
-    return scored.reduce((s, r) => s + (r.clarity_score ?? 0), 0) / scored.length;
-  }, [data]);
+  const isLoading = filtering ? allQuery.isLoading : pageQuery.isLoading;
+  const totalRows = filtering ? matches.length : (pageQuery.data?.total_count ?? 0);
+  const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+  const rows = filtering
+    ? matches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+    : (pageQuery.data?.results ?? []);
+
+  // Deleting the last row of the last page would otherwise strand the reader on
+  // an empty page that claims they have no analyses.
+  useEffect(() => {
+    if (!isLoading && page > totalPages) setPage(totalPages);
+  }, [isLoading, page, totalPages]);
+
+  const flows = batchData?.batches ?? [];
+  const flowTotal = batchData?.total_count ?? 0;
 
   return (
     <div className="mx-auto max-w-[76rem] space-y-8">
@@ -89,7 +103,7 @@ export default function ProjectsPage() {
                 Total analyses
               </p>
               <p className="tabular mt-0.5 font-display text-xl font-bold">
-                {data?.total_count ?? 0}
+                {pageQuery.data?.total_count ?? 0}
               </p>
             </div>
             <div className="rounded-2xl bg-[var(--color-surface)] px-5 py-3 ring-1 ring-[var(--color-hairline)]">
@@ -97,7 +111,7 @@ export default function ProjectsPage() {
                 Avg clarity
               </p>
               <p className="tabular mt-0.5 font-display text-xl font-bold">
-                {avgClarity === null ? "—" : avgClarity.toFixed(1)}
+                {stats && stats.total_analyses > 0 ? stats.avg_clarity_score.toFixed(1) : "—"}
               </p>
             </div>
             <Button
@@ -114,82 +128,33 @@ export default function ProjectsPage() {
 
       {/* --- project creator --- */}
       <Reveal>
-        <Bezel>
-          <div className="p-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-[12px] font-medium text-[var(--color-muted)]">
-                  Projects:
-                </span>
-                {(projectData?.projects ?? []).slice(0, 5).map((p) => (
-                  <Link key={p.project_id} href={`/projects/${p.project_id}`}>
-                    <Badge tone="indigo">
-                      {p.title} · {p.asset_count}
-                    </Badge>
-                  </Link>
-                ))}
-                {(projectData?.projects.length ?? 0) === 0 ? (
-                  <span className="text-[12px] text-[var(--color-faint)]">none yet</span>
-                ) : null}
-              </div>
-              <Button size="sm" variant="outline" onClick={() => setCreating((v) => !v)}>
-                <FolderPlus size={14} strokeWidth={1.5} />
-                {creating ? "Cancel" : "New project"}
-              </Button>
-            </div>
-
-            {creating ? (
-              <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_1.4fr_auto]">
-                <Input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Project title"
-                />
-                <Input
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Description (optional)"
-                />
-                <Button
-                  disabled={!title.trim() || createProject.isPending}
-                  onClick={() =>
-                    createProject.mutate(
-                      { title: title.trim(), description: description.trim() || undefined },
-                      {
-                        onSuccess: () => {
-                          toast.success("Project created.");
-                          setTitle("");
-                          setDescription("");
-                          setCreating(false);
-                        },
-                        onError: () => toast.error("Could not create the project."),
-                      },
-                    )
-                  }
-                >
-                  <Plus size={15} strokeWidth={1.5} />
-                  Create
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        </Bezel>
+        <ProjectBar />
       </Reveal>
 
       {/* --- multi-screen flows --- */}
-      {(batchData?.batches.length ?? 0) > 0 ? (
+      {flows.length > 0 ? (
         <Reveal>
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
               <Layers size={17} strokeWidth={1.5} className="text-indigo-600" />
               Multi-screen flows
             </h2>
-            <span className="text-[12px] text-[var(--color-muted)]">
-              {batchData?.total_count} total
+            <span className="flex items-center gap-3 text-[12px] text-[var(--color-muted)]">
+              {flowTotal} total
+              {flowTotal > FLOWS_COLLAPSED ? (
+                <button
+                  type="button"
+                  aria-expanded={allFlows}
+                  onClick={() => setAllFlows((v) => !v)}
+                  className="font-medium text-indigo-600 hover:underline pointer-coarse:min-h-10 dark:text-indigo-300"
+                >
+                  {allFlows ? "Show fewer" : "Show all"}
+                </button>
+              ) : null}
             </span>
           </div>
           <Stagger className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {batchData?.batches.map((b) => (
+            {flows.map((b) => (
               <StaggerItem key={b.batch_id}>
                 <Link href={`/batches/${b.batch_id}`}>
                   <Bezel className="h-full transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-0.5">
@@ -228,22 +193,29 @@ export default function ProjectsPage() {
             />
             <Input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search by file name…"
+              aria-label="Search by file name"
               className="pl-10"
             />
           </div>
-          <select
+          <Select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-12 rounded-xl bg-[var(--color-surface-2)] px-4 text-[13.5px] ring-1 ring-[var(--color-hairline)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            aria-label="Filter by status"
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="all">All status</option>
             <option value="complete">Completed</option>
             <option value="processing">Processing</option>
             <option value="pending">Pending</option>
             <option value="failed">Failed</option>
-          </select>
+          </Select>
         </div>
       </Reveal>
 
@@ -261,14 +233,14 @@ export default function ProjectsPage() {
               <Eye size={22} strokeWidth={1.5} />
             </span>
             <h3 className="mt-5 font-display text-lg font-semibold">
-              {query || statusFilter !== "all" ? "No matches" : "No analyses yet"}
+              {filtering ? "No matches" : "No analyses yet"}
             </h3>
             <p className="mt-2 max-w-sm text-[14px] text-[var(--color-muted)]">
-              {query || statusFilter !== "all"
+              {filtering
                 ? "Try a different search term or status filter."
                 : "Upload your first mockup to start building analysis history."}
             </p>
-            {!query && statusFilter === "all" ? (
+            {!filtering ? (
               <Button asChild className="mt-7">
                 <Link href="/upload">Upload a mockup</Link>
               </Button>
@@ -294,10 +266,12 @@ export default function ProjectsPage() {
                     ) : null}
                   </div>
 
-                  <div className="min-w-0 flex-1">
+                  {/* On a phone the name takes the rest of the first line; sharing
+                      it with the score left four letters of every file name. */}
+                  <div className="min-w-0 grow basis-[calc(100%-7rem)] sm:basis-0">
                     <Link
                       href={`/results/${row.asset_id}`}
-                      className="block truncate font-display text-[15px] font-semibold transition-colors hover:text-indigo-600"
+                      className="line-clamp-2 break-words font-display text-[15px] font-semibold transition-colors hover:text-indigo-600"
                     >
                       {row.original_filename}
                     </Link>
@@ -306,42 +280,48 @@ export default function ProjectsPage() {
                     </p>
                   </div>
 
-                  <div className="w-32 shrink-0">
+                  <div className="shrink-0 sm:w-32">
                     <ClarityPill score={row.clarity_score} />
                   </div>
 
-                  <Badge tone={STATUS_TONE[row.status as keyof typeof STATUS_TONE] ?? "neutral"}>
+                  {/* A score already says "complete", so a phone skips saying it. */}
+                  <Badge
+                    tone={STATUS_TONE[row.status as keyof typeof STATUS_TONE] ?? "neutral"}
+                    className={cn(row.status === "complete" && "max-sm:hidden")}
+                  >
                     {row.status}
                   </Badge>
 
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1 max-sm:ml-auto">
                     <Link
                       href={`/results/${row.asset_id}`}
-                      aria-label="View analysis"
-                      className="rounded-lg p-2 text-indigo-600 transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                      aria-label={`View ${row.original_filename}`}
+                      className="rounded-lg p-2 pointer-coarse:p-3 text-indigo-600 transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
                     >
                       <Eye size={16} strokeWidth={1.5} />
                     </Link>
                     <button
                       type="button"
-                      aria-label="Rerun analysis"
+                      aria-label={`Rerun ${row.original_filename}`}
                       onClick={() =>
                         rerun.mutate(row.asset_id, {
                           onSuccess: () => toast.success("Re-analysis queued."),
                           onError: () => toast.error("Could not rerun."),
                         })
                       }
-                      className="rounded-lg p-2 text-[var(--color-muted)] transition-colors hover:bg-[var(--color-shell)]"
+                      className="rounded-lg p-2 pointer-coarse:p-3 text-[var(--color-muted)] transition-colors hover:bg-[var(--color-shell)]"
                     >
                       <RefreshCw
                         size={16}
                         strokeWidth={1.5}
-                        className={cn(rerun.isPending && "animate-spin")}
+                        className={cn(
+                          rerun.isPending && rerun.variables === row.asset_id && "animate-spin",
+                        )}
                       />
                     </button>
                     <button
                       type="button"
-                      aria-label="Delete analysis"
+                      aria-label={`Delete ${row.original_filename}`}
                       onClick={() => {
                         if (!window.confirm(`Delete "${row.original_filename}" and its analysis? This cannot be undone.`)) return;
                         remove.mutate(row.asset_id, {
@@ -349,7 +329,7 @@ export default function ProjectsPage() {
                           onError: () => toast.error("Could not delete."),
                         });
                       }}
-                      className="rounded-lg p-2 text-[var(--color-faint)] transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
+                      className="rounded-lg p-2 pointer-coarse:p-3 text-[var(--color-faint)] transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
                     >
                       <Trash2 size={16} strokeWidth={1.5} />
                     </button>
@@ -364,7 +344,7 @@ export default function ProjectsPage() {
       {totalPages > 1 ? (
         <div className="flex items-center justify-between">
           <p className="text-[12.5px] text-[var(--color-muted)]">
-            Page {page} of {totalPages} · {data?.total_count} analyses
+            Page {page} of {totalPages} · {totalRows} {filtering ? "matches" : "analyses"}
           </p>
           <div className="flex gap-2">
             <Button

@@ -88,12 +88,17 @@ export function Stagger({
   children: React.ReactNode;
   className?: string;
 }) {
+  // `animate`, not `whileInView`: only `animate` reaches children that mount
+  // later. With whileInView a row added after the reveal -- a new comparison,
+  // the next page -- inherited "hidden" and stayed invisible for good.
+  const [shown, setShown] = React.useState(false);
   return (
     <motion.div
       className={className}
       variants={staggerParent}
       initial="hidden"
-      whileInView="show"
+      animate={shown ? "show" : "hidden"}
+      onViewportEnter={() => setShown(true)}
       viewport={{ once: true, margin: "-60px" }}
     >
       {children}
@@ -266,7 +271,7 @@ export function Field({
         {children}
         {/* role="alert" so a validation failure is announced, not just shown. */}
         {error ? (
-          <p id={errorId} role="alert" className="text-xs text-red-500">
+          <p id={errorId} role="alert" className="text-xs text-[var(--color-danger-ink)]">
             {error}
           </p>
         ) : null}

@@ -51,7 +51,7 @@ export function SuggestionsPanel({ assetId }: { assetId: string }) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
-              <WandSparkles size={18} strokeWidth={1.5} className="text-violet-600" />
+              <WandSparkles size={18} strokeWidth={1.5} className="text-violet-600 dark:text-violet-400" />
               AI design suggestions
             </h2>
             <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-[var(--color-muted)]">
@@ -84,7 +84,7 @@ export function SuggestionsPanel({ assetId }: { assetId: string }) {
         <button
           type="button"
           onClick={() => setShowContext((v) => !v)}
-          className="mt-4 text-[12px] font-medium text-indigo-600 hover:underline"
+          className="mt-4 text-[12px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
         >
           {showContext ? "Hide design context" : "Add design context (optional)"}
         </button>

@@ -88,6 +88,8 @@ test.describe("signed in", () => {
   test("every workspace page loads with no errors", async ({ page }) => {
     const errors = watchErrors(page);
     await loginViaUi(page, user);
+    // Leaving mid-preload cancels it, and Safari logs that as an error.
+    await settle(page);
     for (const path of allPages()) {
       await page.goto(path);
       await settle(page);
@@ -126,6 +128,8 @@ test.describe("signed in", () => {
     await page.addInitScript(() => localStorage.setItem("theme", "dark"));
     const errors = watchErrors(page);
     await loginViaUi(page, user);
+    // Leaving mid-preload cancels it, and Safari logs that as an error.
+    await settle(page);
     for (const path of [...PUBLIC_PAGES.slice(0, 1), ...allPages()]) {
       await page.goto(path);
       await settle(page);
@@ -195,6 +199,8 @@ test.describe("signed in", () => {
   test("a link to a deleted or unknown result is handled", async ({ page }) => {
     const errors = watchErrors(page);
     await loginViaUi(page, user);
+    // Leaving mid-preload cancels it, and Safari logs that as an error.
+    await settle(page);
     await page.goto(`/results/${FAKE_ID}`);
     await settle(page);
     await expect(page.getByText("This page didn’t load")).toHaveCount(0);

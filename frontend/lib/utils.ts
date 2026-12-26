@@ -9,11 +9,21 @@ export function cn(...inputs: ClassValue[]) {
 export function clarityBand(score: number): {
   label: string;
   tone: "success" | "warning" | "danger";
+  /** Fill for bars and arcs. */
   hex: string;
+  /** The same colour, dark enough to read as text in either theme. */
+  ink: string;
 } {
-  if (score >= 75) return { label: "Strong", tone: "success", hex: "#10b981" };
-  if (score >= 40) return { label: "Moderate", tone: "warning", hex: "#f59e0b" };
-  return { label: "Needs work", tone: "danger", hex: "#ef4444" };
+  if (score >= 75)
+    return { label: "Strong", tone: "success", hex: "#10b981", ink: "var(--color-success-ink)" };
+  if (score >= 40)
+    return { label: "Moderate", tone: "warning", hex: "#f59e0b", ink: "var(--color-warning-ink)" };
+  return { label: "Needs work", tone: "danger", hex: "#ef4444", ink: "var(--color-danger-ink)" };
+}
+
+/** A file name without its extension, for naming a report after a design. */
+export function baseName(filename: string): string {
+  return filename.replace(/\.[^.]+$/, "") || filename;
 }
 
 /**

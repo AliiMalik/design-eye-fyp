@@ -84,7 +84,7 @@ export default function ForgotPasswordPage() {
 
           <Link
             href="/login"
-            className="flex items-center justify-center gap-2 text-[13px] font-medium text-indigo-600 hover:underline"
+            className="flex items-center justify-center gap-2 text-[13px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
           >
             <ArrowLeft size={14} strokeWidth={1.5} />
             Back to login
@@ -121,7 +121,7 @@ export default function ForgotPasswordPage() {
 
           <Link
             href="/login"
-            className="flex items-center justify-center gap-2 pt-2 text-[13px] font-medium text-indigo-600 hover:underline"
+            className="flex items-center justify-center gap-2 pt-2 text-[13px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
           >
             <ArrowLeft size={14} strokeWidth={1.5} />
             Back to login

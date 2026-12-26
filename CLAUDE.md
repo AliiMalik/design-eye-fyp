@@ -70,6 +70,12 @@ server and client; the hydration mismatch leaves revealed content stuck at
 `opacity: 0`. Reduced motion is handled globally by `MotionConfig
 reducedMotion="user"` in `app/providers.tsx`.
 
+**Revealing a list with `whileInView` on the parent.** Framer Motion hands
+`animate` to children that mount later, but not `whileInView`, so a row added
+after the reveal (a new comparison, the next page, a cleared search) inherited
+`hidden` and stayed at `opacity: 0`. Use `Stagger`, which flips `animate` from
+`onViewportEnter`.
+
 **Reading component state set inside `mutate()` callbacks.** React Query drops
 those callbacks if the component unmounts mid-flight, which Strict Mode's
 double-mount does in dev. Put the result in the query cache from the hook-level

@@ -168,7 +168,7 @@ export function HeroDemo() {
         >
           <span
             className="tabular text-[15px] font-bold"
-            style={{ color: clarityBand(demo.clarity_score).hex }}
+            style={{ color: clarityBand(demo.clarity_score).ink }}
           >
             {Math.round(demo.clarity_score)}
           </span>

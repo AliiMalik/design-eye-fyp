@@ -79,7 +79,7 @@ export function Wordmark({
         className,
       )}
     >
-      Design<span className={onDark ? "text-indigo-300" : "text-indigo-600"}>Eye</span>
+      Design<span className={onDark ? "text-indigo-300" : "text-indigo-600 dark:text-indigo-300"}>Eye</span>
     </span>
   );
 }

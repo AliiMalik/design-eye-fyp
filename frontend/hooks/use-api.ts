@@ -4,6 +4,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,16 +34,56 @@ export const qk = {
   health: ["health"] as const,
   me: ["me"] as const,
   dashboard: ["dashboard"] as const,
-  projects: (page: number) => ["projects", page] as const,
+  // The page size is part of the key: /projects asks for 8 rows and /compare for
+  // more, and sharing a slot served one screen the other's shorter list.
+  projects: (page: number, limit: number) => ["projects", page, limit] as const,
   project: (id: string) => ["project", id] as const,
-  results: (page: number, projectId?: string) => ["results", page, projectId ?? ""] as const,
+  results: (page: number, limit: number, projectId?: string) =>
+    ["results", page, limit, projectId ?? ""] as const,
+  allResults: ["results", "all"] as const,
   result: (assetId: string) => ["result", assetId] as const,
   suggestions: (assetId: string) => ["suggestions", assetId] as const,
-  comparisons: (page: number) => ["comparisons", page] as const,
-  comparison: (id: string) => ["comparison", id] as const,
-  batches: (page: number) => ["batches", page] as const,
+  comparisons: (page: number, limit: number) => ["comparisons", page, limit] as const,
+  batches: (page: number, limit: number) => ["batches", page, limit] as const,
   batch: (id: string) => ["batch", id] as const,
 };
+
+/**
+ * Refresh everything that lists, counts, or averages analyses.
+ *
+ * One upload, rerun, or delete changes all of them, and invalidating only some
+ * left a project page saying "No mockups yet" just after an upload into it.
+ * Detail pages are marked stale without a refetch: the one on screen may be for
+ * the very thing just deleted, and refetching it flashes "unavailable".
+ */
+function refreshLibrary(qc: QueryClient): void {
+  for (const key of ["results", "projects", "batches", "comparisons", "dashboard"]) {
+    void qc.invalidateQueries({ queryKey: [key] });
+  }
+  for (const key of ["result", "project"]) {
+    void qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
+  }
+}
+
+/** Cache slot holding the comparison currently on screen. */
+const CURRENT_COMPARISON_KEY = ["comparison-current"] as const;
+
+/** A delete may have removed one side of the comparison kept on screen. */
+function forgetComparison(qc: QueryClient): void {
+  qc.setQueryData(CURRENT_COMPARISON_KEY, null);
+}
+
+export function useRefreshLibrary(): () => void {
+  const qc = useQueryClient();
+  return useCallback(() => refreshLibrary(qc), [qc]);
+}
+
+/** Poll only while something listed is still being analysed. */
+const LIST_POLL_MS = 4000;
+const pollWhileAnalysing = (rows: { status: string }[] | undefined): number | false =>
+  rows?.some((r) => r.status === "pending" || r.status === "processing")
+    ? LIST_POLL_MS
+    : false;
 
 // --- reads -----------------------------------------------------------------
 export function useHealth(): UseQueryResult<HealthResponse> {
@@ -86,12 +127,13 @@ export function useDashboard() {
   return useQuery({
     queryKey: qk.dashboard,
     queryFn: async () => (await api.get<DashboardStats>("/dashboard")).data,
+    refetchInterval: (q) => pollWhileAnalysing(q.state.data?.recent_assets),
   });
 }
 
 export function useProjects(page = 1, limit = 20) {
   return useQuery({
-    queryKey: qk.projects(page),
+    queryKey: qk.projects(page, limit),
     queryFn: async () =>
       (await api.get<ProjectListResponse>("/projects", { params: { page, limit } })).data,
   });
@@ -102,18 +144,40 @@ export function useProject(projectId: string) {
     queryKey: qk.project(projectId),
     queryFn: async () => (await api.get<ProjectDetail>(`/projects/${projectId}`)).data,
     enabled: Boolean(projectId),
+    refetchInterval: (q) => pollWhileAnalysing(q.state.data?.assets),
   });
 }
 
+const fetchResults = async (page: number, limit: number, projectId?: string) =>
+  (
+    await api.get<ResultListResponse>("/results", {
+      params: { page, limit, ...(projectId ? { project_id: projectId } : {}) },
+    })
+  ).data;
+
 export function useResults(page = 1, limit = 20, projectId?: string) {
   return useQuery({
-    queryKey: qk.results(page, projectId),
-    queryFn: async () =>
-      (
-        await api.get<ResultListResponse>("/results", {
-          params: { page, limit, ...(projectId ? { project_id: projectId } : {}) },
-        })
-      ).data,
+    queryKey: qk.results(page, limit, projectId),
+    queryFn: () => fetchResults(page, limit, projectId),
+    refetchInterval: (q) => pollWhileAnalysing(q.state.data?.results),
+  });
+}
+
+/** The whole history, for screens that search or pick across every page. */
+export function useAllResults(enabled = true) {
+  return useQuery({
+    queryKey: qk.allResults,
+    enabled,
+    queryFn: async () => {
+      const size = 100; // the API's largest page
+      const first = await fetchResults(1, size);
+      const pages = Math.ceil(first.total_count / size);
+      const rest = await Promise.all(
+        Array.from({ length: Math.max(0, pages - 1) }, (_, i) => fetchResults(i + 2, size)),
+      );
+      return [first, ...rest].flatMap((p) => p.results);
+    },
+    refetchInterval: (q) => pollWhileAnalysing(q.state.data),
   });
 }
 
@@ -137,17 +201,19 @@ export function useSuggestions(assetId: string, enabled = true) {
 
 export function useComparisons(page = 1, limit = 20) {
   return useQuery({
-    queryKey: qk.comparisons(page),
+    queryKey: qk.comparisons(page, limit),
     queryFn: async () =>
       (await api.get<ComparisonListResponse>("/compare", { params: { page, limit } })).data,
   });
 }
 
-export function useComparison(comparisonId: string) {
-  return useQuery({
-    queryKey: qk.comparison(comparisonId),
-    queryFn: async () => (await api.get<Comparison>(`/compare/${comparisonId}`)).data,
-    enabled: Boolean(comparisonId),
+/** Bring a saved comparison back on screen. */
+export function useOpenComparison() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (comparisonId: string) =>
+      (await api.get<Comparison>(`/compare/${comparisonId}`)).data,
+    onSuccess: (data) => qc.setQueryData(CURRENT_COMPARISON_KEY, data),
   });
 }
 
@@ -181,13 +247,10 @@ export function useDeleteProject() {
   return useMutation({
     mutationFn: async (projectId: string) =>
       (await api.delete(`/projects/${projectId}`)).data,
-    // Deleting a project cascades to its assets and its batches, so the result
-    // and batch lists are stale too -- not just the project list.
+    // Deleting a project cascades to its assets and its batches.
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["projects"] });
-      void qc.invalidateQueries({ queryKey: ["results"] });
-      void qc.invalidateQueries({ queryKey: ["batches"] });
-      void qc.invalidateQueries({ queryKey: qk.dashboard });
+      forgetComparison(qc);
+      refreshLibrary(qc);
     },
   });
 }
@@ -220,10 +283,7 @@ export function useUpload() {
       });
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["results"] });
-      void qc.invalidateQueries({ queryKey: qk.dashboard });
-    },
+    onSuccess: () => refreshLibrary(qc),
   });
 }
 
@@ -234,7 +294,7 @@ export function useRerun() {
       (await api.post<{ new_task_id: string; status: string }>(
         `/results/${assetId}/rerun`,
       )).data,
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["results"] }),
+    onSuccess: () => refreshLibrary(qc),
   });
 }
 
@@ -243,8 +303,8 @@ export function useDeleteResult() {
   return useMutation({
     mutationFn: async (assetId: string) => (await api.delete(`/results/${assetId}`)).data,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["results"] });
-      void qc.invalidateQueries({ queryKey: qk.dashboard });
+      forgetComparison(qc);
+      refreshLibrary(qc);
     },
   });
 }
@@ -257,9 +317,6 @@ export function useGenerateSuggestions(assetId: string) {
     onSuccess: (data) => qc.setQueryData(qk.suggestions(assetId), data),
   });
 }
-
-/** Cache slot holding the comparison currently on screen. */
-export const CURRENT_COMPARISON_KEY = ["comparison-current"] as const;
 
 export function useCreateComparison() {
   const qc = useQueryClient();
@@ -355,7 +412,7 @@ export function useTaskPolling(taskId: string | null): PollState {
 // --- batches (multi-screen flows) ------------------------------------------
 export function useBatches(page = 1, limit = 20) {
   return useQuery({
-    queryKey: qk.batches(page),
+    queryKey: qk.batches(page, limit),
     queryFn: async () =>
       (await api.get<BatchListResponse>("/batches", { params: { page, limit } })).data,
   });
@@ -397,11 +454,7 @@ export function useUploadBatch() {
       });
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["batches"] });
-      void qc.invalidateQueries({ queryKey: ["results"] });
-      void qc.invalidateQueries({ queryKey: qk.dashboard });
-    },
+    onSuccess: () => refreshLibrary(qc),
   });
 }
 
@@ -420,9 +473,8 @@ export function useDeleteBatch() {
   return useMutation({
     mutationFn: async (batchId: string) => (await api.delete(`/batches/${batchId}`)).data,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["batches"] });
-      void qc.invalidateQueries({ queryKey: ["results"] });
-      void qc.invalidateQueries({ queryKey: qk.dashboard });
+      forgetComparison(qc);
+      refreshLibrary(qc);
     },
   });
 }

@@ -126,7 +126,7 @@ export default function ResetPasswordPage() {
       title="Choose a new password"
       subtitle="Set a new password for your DesignEye account."
       footer={
-        <Link href="/login" className="font-semibold text-violet-600 hover:underline">
+        <Link href="/login" className="font-semibold text-violet-600 dark:text-violet-400 hover:underline">
           Back to login
         </Link>
       }

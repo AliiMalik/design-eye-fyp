@@ -218,6 +218,7 @@ export default function DashboardPage() {
                         background: "var(--color-surface)",
                         fontSize: 12,
                       }}
+                      itemStyle={{ color: "var(--color-ink)" }}
                       formatter={(value: number) => [`${value.toFixed(1)} / 100`, "Clarity"]}
                     />
                     <Area
@@ -242,7 +243,7 @@ export default function DashboardPage() {
             <h2 className="font-display text-xl font-semibold">Recent analyses</h2>
             <Link
               href="/projects"
-              className="text-[13px] font-medium text-indigo-600 hover:underline"
+              className="text-[13px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
             >
               View all projects
             </Link>
@@ -290,7 +291,7 @@ export default function DashboardPage() {
                           className="object-cover object-top"
                         />
                       ) : null}
-                      <span className="absolute right-3 top-3">
+                      <span className="absolute right-3 top-3 rounded-full bg-[var(--color-surface)]">
                         <Badge tone={STATUS_TONE[asset.status as keyof typeof STATUS_TONE] ?? "neutral"}>
                           {asset.status}
                         </Badge>
@@ -298,7 +299,7 @@ export default function DashboardPage() {
                     </div>
 
                     <div className="flex flex-1 flex-col p-5">
-                      <h3 className="truncate font-display text-[15px] font-semibold">
+                      <h3 className="line-clamp-2 break-words font-display text-[15px] font-semibold">
                         {asset.original_filename}
                       </h3>
                       <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-[var(--color-faint)]">

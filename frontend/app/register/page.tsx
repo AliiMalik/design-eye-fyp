@@ -95,7 +95,7 @@ export default function RegisterPage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link href="/login" className="font-semibold text-violet-600 hover:underline">
+          <Link href="/login" className="font-semibold text-violet-600 dark:text-violet-400 hover:underline">
             Log in
           </Link>
         </>
@@ -106,7 +106,7 @@ export default function RegisterPage() {
           label="Full name"
           error={errors.display_name?.message}
           hint={
-            <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-indigo-600">
+            <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-300">
               Required
             </span>
           }

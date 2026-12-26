@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/primitives";
 import { useBatch, useBatchSuggestions, useDeleteBatch } from "@/hooks/use-api";
 import { api } from "@/lib/api";
-import { clarityBand, cn, formatRelative } from "@/lib/utils";
+import { baseName, clarityBand, cn, formatRelative } from "@/lib/utils";
 
 const SEVERITY_TONE = { high: "danger", medium: "warning", low: "neutral" } as const;
 
@@ -57,7 +57,7 @@ export default function BatchPage() {
       const url = URL.createObjectURL(response.data as Blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `designeye-flow-${batch?.source_filename ?? batchId}.pdf`;
+      a.download = `designeye-flow-${baseName(batch?.source_filename ?? batchId)}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -111,7 +111,13 @@ export default function BatchPage() {
     .filter((s) => s.clarity_score !== null)
     .map((s) => ({ screen: s.page_number, clarity: s.clarity_score as number }));
 
-  const weakest = trend.find((p) => p.screen === batch.weakest_screen);
+  // The API names these only after an AI review, but the scores alone decide
+  // them, so the finished flow need not show a dash until then.
+  const ranked = processing ? [] : [...trend].sort((x, y) => x.clarity - y.clarity);
+  const weakestScreen = batch.weakest_screen ?? (ranked.length > 1 ? ranked[0].screen : null);
+  const strongestScreen =
+    batch.strongest_screen ?? (ranked.length > 1 ? ranked[ranked.length - 1].screen : null);
+  const weakest = trend.find((p) => p.screen === weakestScreen);
 
   return (
     <div className="mx-auto max-w-[76rem] space-y-8">
@@ -127,7 +133,7 @@ export default function BatchPage() {
         <div className="mt-4 flex flex-wrap items-start justify-between gap-5">
           <div className="min-w-0">
             <Eyebrow>Multi-screen flow</Eyebrow>
-            <h1 className="mt-4 truncate font-display text-[2rem] font-bold tracking-[-0.028em]">
+            <h1 className="mt-4 line-clamp-2 break-words font-display text-[2rem] font-bold tracking-[-0.028em]">
               {batch.source_filename}
             </h1>
             <p className="tabular mt-2 text-[13px] text-[var(--color-muted)]">
@@ -214,7 +220,8 @@ export default function BatchPage() {
                 {batch.avg_clarity_score?.toFixed(1) ?? "—"}
               </p>
               <p className="mt-1 text-[12px] text-[var(--color-muted)]">
-                across {batch.screens_complete} analysed screens
+                across {batch.screens_complete} analysed{" "}
+                {batch.screens_complete === 1 ? "screen" : "screens"}
               </p>
             </div>
           </Bezel>
@@ -229,7 +236,7 @@ export default function BatchPage() {
                 <TrendingDown size={16} strokeWidth={1.5} className="text-red-500" />
               </div>
               <p className="tabular mt-1.5 font-display text-4xl font-bold">
-                {batch.weakest_screen ?? "—"}
+                {weakestScreen ?? "—"}
               </p>
               <p className="mt-1 text-[12px] text-[var(--color-muted)]">
                 needs attention first
@@ -247,7 +254,7 @@ export default function BatchPage() {
                 <Trophy size={16} strokeWidth={1.5} className="text-emerald-500" />
               </div>
               <p className="tabular mt-1.5 font-display text-4xl font-bold">
-                {batch.strongest_screen ?? "—"}
+                {strongestScreen ?? "—"}
               </p>
               <p className="mt-1 text-[12px] text-[var(--color-muted)]">
                 use as the reference
@@ -297,6 +304,7 @@ export default function BatchPage() {
                         background: "var(--color-surface)",
                         fontSize: 12,
                       }}
+                      itemStyle={{ color: "var(--color-ink)" }}
                       formatter={(v: number) => [`${v.toFixed(1)} / 100`, "Clarity"]}
                       labelFormatter={(l) => `Screen ${l}`}
                     />
@@ -333,7 +341,7 @@ export default function BatchPage() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
-                  <WandSparkles size={18} strokeWidth={1.5} className="text-violet-600" />
+                  <WandSparkles size={18} strokeWidth={1.5} className="text-violet-600 dark:text-violet-400" />
                   Review the whole flow
                 </h2>
                 <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-[var(--color-muted)]">
@@ -384,7 +392,7 @@ export default function BatchPage() {
             <button
               type="button"
               onClick={() => setShowContext((v) => !v)}
-              className="mt-4 text-[12px] font-medium text-indigo-600 hover:underline"
+              className="mt-4 text-[12px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
             >
               {showContext ? "Hide context" : "Add context about this flow (optional)"}
             </button>
@@ -431,8 +439,8 @@ export default function BatchPage() {
           {batch.screens.map((screen) => {
             const band =
               screen.clarity_score !== null ? clarityBand(screen.clarity_score) : null;
-            const isWeakest = screen.page_number === batch.weakest_screen;
-            const isStrongest = screen.page_number === batch.strongest_screen;
+            const isWeakest = screen.page_number === weakestScreen;
+            const isStrongest = screen.page_number === strongestScreen;
 
             return (
               <StaggerItem key={screen.asset_id}>
@@ -457,11 +465,11 @@ export default function BatchPage() {
                         {screen.page_number}
                       </span>
                       {isWeakest ? (
-                        <span className="absolute right-3 top-3">
+                        <span className="absolute right-3 top-3 rounded-full bg-[var(--color-surface)]">
                           <Badge tone="danger">Weakest</Badge>
                         </span>
                       ) : isStrongest ? (
-                        <span className="absolute right-3 top-3">
+                        <span className="absolute right-3 top-3 rounded-full bg-[var(--color-surface)]">
                           <Badge tone="success">Strongest</Badge>
                         </span>
                       ) : null}
@@ -477,7 +485,7 @@ export default function BatchPage() {
                         {band ? (
                           <span
                             className="text-[11.5px] font-semibold uppercase tracking-[0.08em]"
-                            style={{ color: band.hex }}
+                            style={{ color: band.ink }}
                           >
                             {band.label}
                           </span>
@@ -503,13 +511,15 @@ export default function BatchPage() {
                               key={`${screen.asset_id}-${i}`}
                               className="rounded-xl bg-[var(--color-surface-2)] p-3 ring-1 ring-[var(--color-hairline)]"
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <p className="text-[12.5px] font-semibold leading-snug">
-                                  {s.title}
-                                </p>
+                              {/* Stacked: beside the badge, a third-width card
+                                  left the title one word per line. */}
+                              <div className="flex flex-col items-start gap-2">
                                 <Badge tone={SEVERITY_TONE[s.severity] ?? "neutral"}>
                                   {s.severity}
                                 </Badge>
+                                <p className="text-[12.5px] font-semibold leading-snug">
+                                  {s.title}
+                                </p>
                               </div>
                               <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--color-muted)]">
                                 {s.detail}
@@ -519,14 +529,13 @@ export default function BatchPage() {
                         </ul>
                       ) : null}
 
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="mt-auto w-full pt-0"
-                      >
-                        <Link href={`/results/${screen.asset_id}`}>Open full analysis</Link>
-                      </Button>
+                      {/* Padding on the wrapper keeps a gap that mt-auto alone
+                          collapses to nothing on the tallest card. */}
+                      <div className="mt-auto pt-4">
+                        <Button asChild variant="outline" size="sm" className="w-full">
+                          <Link href={`/results/${screen.asset_id}`}>Open full analysis</Link>
+                        </Button>
+                      </div>
                     </div>
                   </article>
                 </BezelSm>

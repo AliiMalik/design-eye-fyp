@@ -87,7 +87,7 @@ function LoginForm() {
           PASSWORD_RESET_ENABLED ? (
             <Link
               href="/forgot-password"
-              className="text-[12px] font-medium text-indigo-600 hover:underline"
+              className="text-[12px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
             >
               Forgot password?
             </Link>
@@ -144,7 +144,7 @@ export default function LoginPage() {
       footer={
         <>
           Don&apos;t have an account?{" "}
-          <Link href="/register" className="font-semibold text-violet-600 hover:underline">
+          <Link href="/register" className="font-semibold text-violet-600 dark:text-violet-400 hover:underline">
             Sign up for free
           </Link>
         </>

@@ -20,7 +20,14 @@ import { toast } from "sonner";
 import { Bezel } from "@/components/ui/bezel";
 import { Button } from "@/components/ui/button";
 import { Eyebrow, Reveal } from "@/components/ui/primitives";
-import { useProjects, useTaskPolling, useUpload, useUploadBatch } from "@/hooks/use-api";
+import { Select } from "@/components/ui/select";
+import {
+  useProjects,
+  useRefreshLibrary,
+  useTaskPolling,
+  useUpload,
+  useUploadBatch,
+} from "@/hooks/use-api";
 import { apiErrorMessage } from "@/lib/api";
 import { imageFromPaste, readImageFromClipboard } from "@/lib/clipboard";
 import { STAGE_LABELS, STAGE_ORDER, cn, formatBytes } from "@/lib/utils";
@@ -55,12 +62,14 @@ function UploadFlow() {
   const params = useSearchParams();
   const upload = useUpload();
   const uploadBatch = useUploadBatch();
+  const refreshLibrary = useRefreshLibrary();
   const { data: projectData } = useProjects(1, 100);
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [projectId, setProjectId] = useState<string>("");
+  // "Add mockup" on a project page links here with that project chosen.
+  const [projectId, setProjectId] = useState<string>(params.get("project") ?? "");
   const [uploadPct, setUploadPct] = useState(0);
   const [taskId, setTaskId] = useState<string | null>(params.get("task"));
   const [assetId, setAssetId] = useState<string | null>(params.get("asset"));
@@ -95,10 +104,12 @@ function UploadFlow() {
 
   useEffect(() => {
     if (status?.status === "complete" && assetId) {
+      // Lists cached while this was still processing carry no score for it.
+      refreshLibrary();
       const t = window.setTimeout(() => router.push(`/results/${assetId}`), 900);
       return () => window.clearTimeout(t);
     }
-  }, [status?.status, assetId, router]);
+  }, [status?.status, assetId, router, refreshLibrary]);
 
   const accept = useCallback((chosen: File) => {
     const ext = chosen.name.split(".").pop()?.toLowerCase() ?? "";
@@ -297,7 +308,7 @@ function UploadFlow() {
                   </p>
                   <p className="mt-1.5 text-[13px] text-[var(--color-muted)]">
                     Files are processed securely.{" "}
-                    <span className="font-medium text-indigo-600">or browse files</span>
+                    <span className="font-medium text-indigo-600 dark:text-indigo-300">or browse files</span>
                   </p>
 
                   <input
@@ -372,6 +383,7 @@ function UploadFlow() {
                               fill
                               unoptimized
                               className="object-cover"
+                              onError={() => setPreview(null)}
                             />
                           ) : (
                             <span className="flex h-full items-center justify-center text-[var(--color-faint)]">
@@ -403,11 +415,11 @@ function UploadFlow() {
                           >
                             Project (optional)
                           </label>
-                          <select
+                          <Select
                             id="project"
                             value={projectId}
                             onChange={(e) => setProjectId(e.target.value)}
-                            className="mt-2 h-11 w-full rounded-xl bg-[var(--color-surface-2)] px-3 text-[13.5px] ring-1 ring-[var(--color-hairline)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            wrapperClassName="mt-2"
                           >
                             <option value="">My Uploads (default)</option>
                             {projectData.projects.map((p) => (
@@ -415,7 +427,7 @@ function UploadFlow() {
                                 {p.title}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </div>
                       ) : null}
                     </motion.div>
@@ -442,7 +454,7 @@ function UploadFlow() {
                           className={cn(
                             "rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-colors",
                             device === key
-                              ? "bg-[var(--color-primary)] text-white"
+                              ? "bg-indigo-600 text-white"
                               : "bg-[var(--color-surface)] text-[var(--color-muted)] ring-1 ring-[var(--color-hairline)] hover:text-[var(--color-ink)]",
                           )}
                         >
@@ -466,9 +478,9 @@ function UploadFlow() {
                       </p>
                       <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--color-muted)]">
                         A PDF exported from Figma often holds a whole flow.
-                        &ldquo;Analyse every screen&rdquo; scores each one and reviews
-                        the whole journey together, using a single AI request rather
-                        than one per screen.
+                        &ldquo;Analyse every screen&rdquo; scores each one, reviews the
+                        whole journey in a single AI request, and saves the flow as
+                        its own project.
                       </p>
                     </div>
                   </div>

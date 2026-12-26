@@ -35,12 +35,17 @@
   --color-hairline-strong: rgba(15, 23, 42, 0.14);
   --color-ink: #0f172a;
   --color-ink-2: #334155;
-  --color-muted: #64748b;
-  --color-faint: #94a3b8;
+  /* Both clear 4.5:1 on every light surface above, shell included. */
+  --color-muted: #4f5d73;
+  --color-faint: #5f6d83;
 
   --color-success: #10b981;
   --color-warning: #f59e0b;
   --color-danger: #ef4444;
+  /* The same three as text. The fills above are too pale to read as words. */
+  --color-success-ink: #047857;
+  --color-warning-ink: #b45309;
+  --color-danger-ink: #c81e1e;
 
   /* --- type --- */
   --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
@@ -75,7 +80,10 @@
   --color-ink: #f1f5f9;
   --color-ink-2: #cbd5e1;
   --color-muted: #94a3b8;
-  --color-faint: #64748b;
+  --color-faint: #7d8ba1;
+  --color-success-ink: #34d399;
+  --color-warning-ink: #fbbf24;
+  --color-danger-ink: #f87171;
 
   --shadow-ambient: 0 1px 2px rgba(0, 0, 0, 0.4),
                     0 8px 24px -12px rgba(0, 0, 0, 0.6);
@@ -150,6 +158,10 @@ h1, h2, h3, h4 {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* The gradient is clipped to the box, and an italic last letter leans out of
+     it. Widen the box, and give the width back so nothing reflows. */
+  padding-right: 0.12em;
+  margin-right: -0.12em;
 }
 
 /* Inner highlight that makes a surface read as machined hardware. */

@@ -26,7 +26,7 @@ import { Badge, Eyebrow, Reveal, Skeleton } from "@/components/ui/primitives";
 import { useDeleteResult, useResult, useRerun } from "@/hooks/use-api";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
-import { clarityBand, cn, formatRelative } from "@/lib/utils";
+import { baseName, clarityBand, cn, formatRelative } from "@/lib/utils";
 
 /** "scanpath" is a sibling view, not a HeatmapViewer mode -- it owns its canvas. */
 type PanelMode = ViewMode | "scanpath";
@@ -68,7 +68,7 @@ export default function ResultPage() {
       const url = URL.createObjectURL(response.data as Blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `designeye-${result?.original_filename ?? assetId}.pdf`;
+      a.download = `designeye-${baseName(result?.original_filename ?? assetId)}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -166,7 +166,7 @@ export default function ResultPage() {
               <ArrowLeft size={13} strokeWidth={1.5} />
               All projects
             </Link>
-            <h1 className="mt-3 truncate font-display text-[1.9rem] font-bold tracking-[-0.025em]">
+            <h1 className="mt-3 line-clamp-2 break-words font-display text-[1.9rem] font-bold tracking-[-0.025em]">
               {result.original_filename}
             </h1>
             <p className="tabular mt-1.5 text-[13px] text-[var(--color-muted)]">
@@ -447,7 +447,7 @@ export default function ResultPage() {
                           </div>
                           <span
                             className="tabular w-11 shrink-0 text-right text-[12.5px] font-semibold"
-                            style={{ color: vband.hex }}
+                            style={{ color: vband.ink }}
                           >
                             {vp.clarity_score.toFixed(1)}
                           </span>
@@ -518,15 +518,11 @@ export default function ResultPage() {
                       title={`${REGION_LABELS[key] ?? key}: ${(value * 100).toFixed(1)}%`}
                       className="flex aspect-square flex-col items-center justify-center rounded-lg ring-1 ring-[var(--color-hairline)]"
                       style={{
-                        backgroundColor: `rgba(79,91,213,${(value / maxRegion) * 0.85 + 0.04})`,
+                        // Capped so the number stays readable on the busiest cell.
+                        backgroundColor: `rgba(79,91,213,${(value / maxRegion) * 0.64 + 0.04})`,
                       }}
                     >
-                      <span
-                        className={cn(
-                          "tabular text-[12px] font-bold",
-                          value / maxRegion > 0.55 ? "text-white" : "text-[var(--color-ink)]",
-                        )}
-                      >
+                      <span className="tabular text-[12px] font-bold text-[var(--color-ink)]">
                         {(value * 100).toFixed(0)}
                       </span>
                     </div>

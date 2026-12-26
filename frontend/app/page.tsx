@@ -1,23 +1,24 @@
 import Link from "next/link";
 import {
-  ArrowRight,
-  ArrowUpRight,
   BarChart3,
   Check,
-  Eye,
   Layers,
   ScanEye,
   Upload,
 } from "lucide-react";
 
 import { Logo, Wordmark } from "@/components/brand";
+import { FooterCol } from "@/components/marketing/footer-col";
 import { HeroDemo } from "@/components/marketing/hero-demo";
+import {
+  ClosingActions,
+  FooterAccount,
+  HeroActions,
+} from "@/components/marketing/session-links";
 import { SiteNav } from "@/components/marketing/site-nav";
 import { SmoothScroll } from "@/components/smooth-scroll";
-import { Button } from "@/components/ui/button";
 import { Bezel } from "@/components/ui/bezel";
 import { Eyebrow, Reveal, Stagger, StaggerItem } from "@/components/ui/primitives";
-import { PASSWORD_RESET_ENABLED } from "@/lib/features";
 
 const CAPABILITIES = [
   {
@@ -61,7 +62,7 @@ const STEPS = [
 const PROOF = [
   { label: "Training images", value: "17,000+", note: "photos, posters and UI screens" },
   { label: "Clarity Score", value: "0-100", note: "one number for visual hierarchy" },
-  { label: "Analysis time", value: "<1s", note: "per mockup on CPU" },
+  { label: "Analysis time", value: "Seconds", note: "per mockup, no special hardware" },
   { label: "Users needed", value: "Zero", note: "works pre-launch" },
 ];
 
@@ -100,27 +101,12 @@ export default function LandingPage() {
               </Reveal>
 
               <Reveal delay={0.18}>
-                <div className="mt-9 flex flex-wrap items-center gap-3">
-                  <Button
-                    asChild
-                    size="lg"
-                    variant="gradient"
-                    trailingIcon={<ArrowUpRight size={16} strokeWidth={1.5} />}
-                  >
-                    <Link href="/register">Get started free</Link>
-                  </Button>
-                  <Button asChild size="lg" variant="outline">
-                    <Link href="/login">
-                      <Eye size={16} strokeWidth={1.5} />
-                      See a live analysis
-                    </Link>
-                  </Button>
-                </div>
+                <HeroActions />
               </Reveal>
 
               <Reveal delay={0.24}>
                 <ul className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-3">
-                  {["No credit card required", "Figma-ready exports", "Pre-launch, no traffic"].map(
+                  {["No credit card required", "PDF, GIF and video exports", "Pre-launch, no traffic"].map(
                     (t) => (
                       <li
                         key={t}
@@ -198,7 +184,10 @@ export default function LandingPage() {
               {STEPS.map((s) => (
                 <StaggerItem key={s.n}>
                   <div className="relative">
-                    <span className="font-display text-6xl font-bold text-[var(--color-hairline-strong)]">
+                    <span
+                      aria-hidden
+                      className="font-display text-6xl font-bold text-[var(--color-hairline-strong)]"
+                    >
                       {s.n}
                     </span>
                     <div className="mt-4 h-px w-full bg-gradient-to-r from-[var(--color-hairline-strong)] to-transparent" />
@@ -255,28 +244,9 @@ export default function LandingPage() {
                   </h2>
                   <p className="mx-auto mt-6 max-w-xl text-[15px] leading-relaxed text-white/75">
                     Stop guessing which element wins the first fixation. Upload
-                    a mockup and find out in under a second.
+                    a mockup and find out in seconds.
                   </p>
-                  <div className="mt-11 flex flex-wrap items-center justify-center gap-3">
-                    <Button
-                      asChild
-                      size="lg"
-                      className="bg-white text-navy-900 shadow-none hover:bg-white/90"
-                      trailingIcon={
-                        <ArrowRight size={16} strokeWidth={1.5} className="text-navy-900" />
-                      }
-                    >
-                      <Link href="/register">Create your account</Link>
-                    </Button>
-                    <Button
-                      asChild
-                      size="lg"
-                      variant="ghost"
-                      className="text-white ring-1 ring-white/25 hover:bg-white/10"
-                    >
-                      <Link href="/login">Log in</Link>
-                    </Button>
-                  </div>
+                  <ClosingActions />
                 </div>
               </div>
             </Reveal>
@@ -305,16 +275,7 @@ export default function LandingPage() {
               { label: "Model accuracy", href: "#proof" },
             ]}
           />
-          <FooterCol
-            title="Account"
-            links={[
-              { label: "Log in", href: "/login" },
-              { label: "Create account", href: "/register" },
-              ...(PASSWORD_RESET_ENABLED
-                ? [{ label: "Reset password", href: "/forgot-password" }]
-                : []),
-            ]}
-          />
+          <FooterAccount />
         </div>
 
         <div className="mx-auto mt-14 flex max-w-[76rem] flex-wrap items-center justify-between gap-4 border-t border-[var(--color-hairline)] pt-8">
@@ -324,33 +285,5 @@ export default function LandingPage() {
         </div>
       </footer>
     </>
-  );
-}
-
-function FooterCol({
-  title,
-  links,
-}: {
-  title: string;
-  links: { label: string; href: string }[];
-}) {
-  return (
-    <div>
-      <h4 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--color-faint)]">
-        {title}
-      </h4>
-      <ul className="mt-5 space-y-3">
-        {links.map((l) => (
-          <li key={l.label}>
-            <Link
-              href={l.href}
-              className="text-[13px] text-[var(--color-muted)] transition-colors duration-300 hover:text-indigo-600"
-            >
-              {l.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { computeFit, toScreenCoords, type ImageFit } from "@/lib/coords";
-import { cn } from "@/lib/utils";
+import { baseName, cn } from "@/lib/utils";
 import type { ScanpathStep } from "@/types/api";
 
 const SPEEDS = [0.5, 1, 2] as const;
@@ -146,7 +146,7 @@ export function ScanpathPlayer({
       const url = URL.createObjectURL(response.data as Blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `designeye-scanpath-${filename.replace(/\.[^.]+$/, "")}.${format}`;
+      a.download = `designeye-scanpath-${baseName(filename)}.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -270,7 +270,7 @@ export function ScanpathPlayer({
         </span>
 
         <span className="tabular absolute bottom-3 right-3 rounded-lg bg-[var(--color-surface)]/90 px-2.5 py-1.5 text-[11px] text-[var(--color-muted)] ring-1 ring-[var(--color-hairline)] backdrop-blur-xl">
-          {(elapsed / 1000).toFixed(1)}s / {(runtime / 1000).toFixed(1)}s
+          {(Math.min(elapsed, totalMs) / 1000).toFixed(1)}s / {(totalMs / 1000).toFixed(1)}s
           {currentRank > 0 ? ` · stop ${currentRank} of ${steps.length}` : ""}
         </span>
       </div>

@@ -15,25 +15,19 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ComparisonHistory } from "@/components/app/comparison-history";
 import { HeatmapViewer, type ViewMode } from "@/components/app/heatmap-viewer";
 import { Bezel } from "@/components/ui/bezel";
 import { Button } from "@/components/ui/button";
+import { Badge, Eyebrow, Reveal, Skeleton } from "@/components/ui/primitives";
+import { Select } from "@/components/ui/select";
 import {
-  Badge,
-  Eyebrow,
-  Reveal,
-  Skeleton,
-  Stagger,
-  StaggerItem,
-} from "@/components/ui/primitives";
-import {
-  useComparisons,
+  useAllResults,
   useCreateComparison,
   useCurrentComparison,
-  useResults,
 } from "@/hooks/use-api";
 import { api } from "@/lib/api";
-import { clarityBand, cn, formatRelative } from "@/lib/utils";
+import { clarityBand, cn } from "@/lib/utils";
 import type { ComparisonSide } from "@/types/api";
 
 interface Transform {
@@ -112,7 +106,7 @@ function SidePanel({
             </p>
           </div>
           <div className="text-right">
-            <p className="tabular font-display text-2xl font-bold" style={{ color: band.hex }}>
+            <p className="tabular font-display text-2xl font-bold" style={{ color: band.ink }}>
               {side.clarity_score.toFixed(1)}
             </p>
             <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--color-faint)]">
@@ -159,33 +153,49 @@ function SidePanel({
 
 function CompareView() {
   const params = useSearchParams();
-  const { data: results, isLoading } = useResults(1, 100);
-  const { data: history } = useComparisons(1, 10);
+  const { data: results, isLoading } = useAllResults();
   const create = useCreateComparison();
 
-  const [a, setA] = useState(params.get("a") ?? "");
-  const [b, setB] = useState(params.get("b") ?? "");
+  // The result lives in the query cache, not in this component: React Query
+  // drops mutate()'s callbacks when a component unmounts mid-flight, and Strict
+  // Mode remounts in dev, so component-local state never received the result.
+  const { data: comparison } = useCurrentComparison();
+
+  const linkedA = params.get("a");
+  const linkedB = params.get("b");
+  const [a, setA] = useState(linkedA ?? comparison?.design_a.asset_id ?? "");
+  const [b, setB] = useState(linkedB ?? comparison?.design_b.asset_id ?? "");
   const [mode, setMode] = useState<ViewMode>("both");
   const [opacity, setOpacity] = useState(0.75);
   const [synced, setSynced] = useState(true);
   const [shared, setShared] = useState<Transform>(IDENTITY);
   const [downloading, setDownloading] = useState(false);
 
-  const analysed = (results?.results ?? []).filter(
+  const analysed = (results ?? []).filter(
     (r) => r.status === "complete" && r.clarity_score !== null,
   );
 
-  // The result lives in the query cache, not in this component: React Query
-  // drops mutate()'s callbacks when a component unmounts mid-flight, and Strict
-  // Mode remounts in dev, so component-local state never received the result.
-  const { data: comparison } = useCurrentComparison();
-  // A remounted Strict Mode instance can leave an orphaned pending mutation, so
-  // treat "busy" as pending with nothing yet on screen.
-  const busy = create.isPending && !comparison;
+  const onScreen =
+    Boolean(comparison) &&
+    comparison?.design_a.asset_id === a &&
+    comparison?.design_b.asset_id === b;
+
+  // Busy only for the pair that was asked for: a remounted Strict Mode instance
+  // can leave an orphaned pending mutation, which must not lock the next pair.
+  const pair = `${a}|${b}`;
+  const [asked, setAsked] = useState("");
+  const busy = create.isPending && asked === pair && !onScreen;
 
   const run = (silent = false) => {
-    if (!a || !b) return;
+    if (!a || !b || busy) return;
     setShared(IDENTITY);
+    // Every request is saved to the history, so asking again for the pair
+    // already on screen would only file a duplicate.
+    if (onScreen) {
+      toast.success("This comparison is already on screen.");
+      return;
+    }
+    setAsked(pair);
     create.mutate(
       { asset_id_a: a, asset_id_b: b },
       {
@@ -199,18 +209,16 @@ function CompareView() {
     );
   };
 
-  // ?a=<assetId>&b=<assetId> makes a comparison shareable as a link.
-  const requested = useRef<string | null>(null);
+  // ?a=<assetId>&b=<assetId> makes a comparison shareable as a link. Only a link
+  // runs by itself: doing the same for the pickers saved one comparison on
+  // choosing the second design and another on pressing Compare.
+  const requested = useRef(false);
   useEffect(() => {
-    if (!a || !b) return;
-    const key = `${a}|${b}`;
-    if (requested.current === key) return;
-    requested.current = key;
-    // Skip if this exact pair is already the comparison on screen.
-    if (comparison?.design_a.asset_id === a && comparison?.design_b.asset_id === b) return;
-    if (!create.isPending) run(true);
+    if (!linkedA || !linkedB || requested.current || onScreen) return;
+    requested.current = true;
+    run(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a, b]);
+  }, [linkedA, linkedB]);
 
   const downloadReport = async () => {
     if (!comparison) return;
@@ -278,11 +286,11 @@ function CompareView() {
                   >
                     Design A
                   </label>
-                  <select
+                  <Select
                     id="design-a"
                     value={a}
                     onChange={(e) => setA(e.target.value)}
-                    className="mt-2 h-12 w-full rounded-xl bg-[var(--color-surface-2)] px-3 text-[13.5px] ring-1 ring-[var(--color-hairline)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    wrapperClassName="mt-2"
                   >
                     <option value="">Select a design…</option>
                     {analysed
@@ -292,7 +300,7 @@ function CompareView() {
                           {r.original_filename} ({r.clarity_score?.toFixed(1)})
                         </option>
                       ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <button
@@ -314,11 +322,11 @@ function CompareView() {
                   >
                     Design B
                   </label>
-                  <select
+                  <Select
                     id="design-b"
                     value={b}
                     onChange={(e) => setB(e.target.value)}
-                    className="mt-2 h-12 w-full rounded-xl bg-[var(--color-surface-2)] px-3 text-[13.5px] ring-1 ring-[var(--color-hairline)] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    wrapperClassName="mt-2"
                   >
                     <option value="">Select a design…</option>
                     {analysed
@@ -328,7 +336,7 @@ function CompareView() {
                           {r.original_filename} ({r.clarity_score?.toFixed(1)})
                         </option>
                       ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <Button
@@ -476,39 +484,15 @@ function CompareView() {
         </>
       ) : null}
 
-      {/* --- history --- */}
-      {(history?.comparisons.length ?? 0) > 0 ? (
-        <div>
-          <Reveal>
-            <h2 className="font-display text-lg font-semibold">Recent comparisons</h2>
-          </Reveal>
-          <Stagger className="mt-4 space-y-2.5">
-            {history?.comparisons.map((c) => (
-              <StaggerItem key={c.comparison_id}>
-                <Bezel>
-                  <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-                    <p className="font-mono text-[12px] text-[var(--color-muted)]">
-                      {c.comparison_id.slice(0, 8)} · {formatRelative(c.created_at)}
-                    </p>
-                    <Badge
-                      tone={
-                        c.clarity_delta > 0
-                          ? "success"
-                          : c.clarity_delta < 0
-                            ? "danger"
-                            : "neutral"
-                      }
-                    >
-                      {c.clarity_delta > 0 ? "+" : ""}
-                      {c.clarity_delta.toFixed(1)} pts
-                    </Badge>
-                  </div>
-                </Bezel>
-              </StaggerItem>
-            ))}
-          </Stagger>
-        </div>
-      ) : null}
+      <ComparisonHistory
+        results={results}
+        onOpen={(opened) => {
+          setA(opened.design_a.asset_id);
+          setB(opened.design_b.asset_id);
+          setShared(IDENTITY);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
     </div>
   );
 }

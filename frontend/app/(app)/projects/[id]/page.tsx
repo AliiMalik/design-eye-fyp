@@ -84,6 +84,29 @@ export default function ProjectDetailPage() {
   }
 
   const { project } = data;
+  const analyses = `${project.asset_count} ${project.asset_count === 1 ? "analysis" : "analyses"}`;
+
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!title.trim() || update.isPending) return;
+    update.mutate(
+      { title: title.trim(), description: description.trim() },
+      {
+        onSuccess: () => {
+          toast.success("Project updated.");
+          setEditing(false);
+        },
+        onError: () => toast.error("Could not update the project."),
+      },
+    );
+  };
+
+  const cancelEdit = () => {
+    setTitle(project.title);
+    setDescription(project.description ?? "");
+    setEditing(false);
+  };
+
   const scoreById = new Map(
     (results?.results ?? []).map((r) => [r.asset_id, r]),
   );
@@ -103,39 +126,33 @@ export default function ProjectDetailPage() {
           <div className="min-w-0 flex-1">
             <Eyebrow>Project</Eyebrow>
             {editing ? (
-              <div className="mt-4 max-w-xl space-y-3">
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+              <form onSubmit={save} className="mt-4 max-w-xl space-y-3">
+                <Input
+                  autoFocus
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Project title"
+                  aria-label="Project title"
+                  maxLength={160}
+                />
                 <Input
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Description"
+                  aria-label="Project description"
+                  maxLength={1000}
                 />
                 <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    disabled={!title.trim() || update.isPending}
-                    onClick={() =>
-                      update.mutate(
-                        { title: title.trim(), description: description.trim() },
-                        {
-                          onSuccess: () => {
-                            toast.success("Project updated.");
-                            setEditing(false);
-                          },
-                          onError: () => toast.error("Could not update the project."),
-                        },
-                      )
-                    }
-                  >
+                  <Button type="submit" size="sm" disabled={!title.trim() || update.isPending}>
                     <Check size={14} strokeWidth={1.5} />
                     Save
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+                  <Button type="button" size="sm" variant="ghost" onClick={cancelEdit}>
                     <X size={14} strokeWidth={1.5} />
                     Cancel
                   </Button>
                 </div>
-              </div>
+              </form>
             ) : (
               <>
                 <h1 className="mt-4 font-display text-[2.1rem] font-bold tracking-[-0.028em]">
@@ -145,7 +162,7 @@ export default function ProjectDetailPage() {
                   {project.description || "No description."}
                 </p>
                 <p className="tabular mt-2 text-[12px] text-[var(--color-faint)]">
-                  Created {formatDate(project.created_at)} · {project.asset_count} assets
+                  Created {formatDate(project.created_at)} · {analyses}
                   {project.avg_clarity_score !== null
                     ? ` · avg clarity ${project.avg_clarity_score.toFixed(1)}`
                     : ""}
@@ -166,7 +183,9 @@ export default function ProjectDetailPage() {
                 onClick={() => {
                   if (
                     !window.confirm(
-                      `Delete "${project.title}" and all ${project.asset_count} analyses? This cannot be undone.`,
+                      project.asset_count === 0
+                        ? `Delete "${project.title}"? This cannot be undone.`
+                        : `Delete "${project.title}" and its ${analyses}? This cannot be undone.`,
                     )
                   )
                     return;
@@ -183,7 +202,7 @@ export default function ProjectDetailPage() {
                 Delete
               </Button>
               <Button asChild size="sm" variant="primary">
-                <Link href="/upload">
+                <Link href={`/upload?project=${projectId}`}>
                   <UploadCloud size={14} strokeWidth={1.5} />
                   Add mockup
                 </Link>
@@ -205,7 +224,7 @@ export default function ProjectDetailPage() {
                 Upload a design into this project to see its predicted attention.
               </p>
               <Button asChild className="mt-7">
-                <Link href="/upload">Upload a mockup</Link>
+                <Link href={`/upload?project=${projectId}`}>Upload a mockup</Link>
               </Button>
             </div>
           </Bezel>
@@ -229,7 +248,7 @@ export default function ProjectDetailPage() {
                           className="object-cover object-top"
                         />
                       ) : null}
-                      <span className="absolute right-3 top-3">
+                      <span className="absolute right-3 top-3 rounded-full bg-[var(--color-surface)]">
                         <Badge
                           tone={STATUS_TONE[asset.status as keyof typeof STATUS_TONE] ?? "neutral"}
                         >
@@ -239,7 +258,7 @@ export default function ProjectDetailPage() {
                     </div>
 
                     <div className="flex flex-1 flex-col p-5">
-                      <h3 className="truncate font-display text-[15px] font-semibold">
+                      <h3 className="line-clamp-2 break-words font-display text-[15px] font-semibold">
                         {asset.original_filename}
                       </h3>
                       <p className="tabular mt-1 text-[12px] text-[var(--color-faint)]">

@@ -31,6 +31,9 @@ const NAV = [
   { href: "/extension", label: "Chrome Extension", icon: Puzzle },
 ];
 
+/** Reached from My Projects, and their back link returns there. */
+const PROJECT_PAGES = /^\/(batches|results)\//;
+
 const EASE = [0.32, 0.72, 0, 1] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -98,19 +101,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Wordmark onDark />
       </Link>
 
-      <p className="mt-9 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/35">
+      <p className="mt-9 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/60">
         Main menu
       </p>
 
       <nav className="mt-3 space-y-1">
         {NAV.map((item) => {
           const active =
-            pathname === item.href || pathname.startsWith(`${item.href}/`);
+            pathname === item.href ||
+            pathname.startsWith(`${item.href}/`) ||
+            (item.href === "/projects" && PROJECT_PAGES.test(pathname));
           return (
             <Link
               key={item.href}
               href={item.href}
               onClick={closeDrawer}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px]",
                 "transition-colors duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
@@ -164,7 +170,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           Visually hidden until focused, which is the point. */}
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-[var(--color-primary)] focus:px-4 focus:py-2.5 focus:text-[13px] focus:font-medium focus:text-white focus:outline-none focus:ring-2 focus:ring-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-indigo-600 focus:px-4 focus:py-2.5 focus:text-[13px] focus:font-medium focus:text-white focus:outline-none focus:ring-2 focus:ring-white"
       >
         Skip to main content
       </a>

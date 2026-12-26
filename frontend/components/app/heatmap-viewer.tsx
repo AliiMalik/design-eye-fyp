@@ -13,6 +13,8 @@ export type ViewMode = "original" | "heatmap" | "focus" | "both";
 const EASE = [0.32, 0.72, 0, 1] as const;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 5;
+/** Drag past the edge by this much, so a corner can clear the zoom controls. */
+const PAN_SLACK = 64;
 
 interface Transform {
   zoom: number;
@@ -21,6 +23,19 @@ interface Transform {
 }
 
 const IDENTITY: Transform = { zoom: 1, panX: 0, panY: 0 };
+
+/** Hold the pan where some of the design is always on screen. */
+function clampPan(t: Transform, fit: ImageFit, width: number, height: number): Transform {
+  if (t.zoom <= MIN_ZOOM) return IDENTITY;
+  const limit = (drawn: number, stage: number) =>
+    Math.max(0, (drawn * t.zoom - stage) / 2) + PAN_SLACK;
+  const hold = (value: number, max: number) => Math.min(max, Math.max(-max, value));
+  return {
+    zoom: t.zoom,
+    panX: hold(t.panX, limit(fit.drawWidth, width)),
+    panY: hold(t.panY, limit(fit.drawHeight, height)),
+  };
+}
 
 export interface HeatmapViewerProps {
   mockupUrl: string;
@@ -54,18 +69,9 @@ export function HeatmapViewer({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [transform, setTransform] = useState<Transform>(IDENTITY);
   const [loaded, setLoaded] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const imagesRef = useRef<{ base?: HTMLImageElement; heat?: HTMLImageElement }>({});
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-
-  const active = externalTransform ?? transform;
-
-  const applyTransform = useCallback(
-    (next: Transform) => {
-      setTransform(next);
-      onTransformChange?.(next);
-    },
-    [onTransformChange],
-  );
 
   // --- track stage size ---------------------------------------------------
   useEffect(() => {
@@ -82,6 +88,19 @@ export function HeatmapViewer({
   const fit: ImageFit = useMemo(
     () => computeFit(imageWidth, imageHeight, size.width, size.height),
     [imageWidth, imageHeight, size.width, size.height],
+  );
+
+  // Clamped on read as well as on write: a synced A/B partner can have a
+  // different shape, so a pan that suits one design can overshoot the other.
+  const active = clampPan(externalTransform ?? transform, fit, size.width, size.height);
+
+  const applyTransform = useCallback(
+    (next: Transform) => {
+      const held = clampPan(next, fit, size.width, size.height);
+      setTransform(held);
+      onTransformChange?.(held);
+    },
+    [fit, onTransformChange, size.width, size.height],
   );
 
   // --- load both bitmaps once --------------------------------------------
@@ -150,16 +169,31 @@ export function HeatmapViewer({
     );
   };
 
-  const onWheel = (e: React.WheelEvent) => {
+  const onWheel = (e: WheelEvent) => {
     if (!e.ctrlKey && !e.metaKey) return; // plain scroll still scrolls the page
     e.preventDefault();
     zoomBy(e.deltaY > 0 ? -0.25 : 0.25);
   };
 
+  // React registers onWheel as passive, where preventDefault is ignored and the
+  // browser zooms the whole page along with the design.
+  const onWheelRef = useRef(onWheel);
+  useEffect(() => {
+    onWheelRef.current = onWheel;
+  });
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const listener = (e: WheelEvent) => onWheelRef.current(e);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, []);
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (active.zoom <= 1) return;
     (e.target as Element).setPointerCapture(e.pointerId);
     dragRef.current = { x: e.clientX, y: e.clientY, panX: active.panX, panY: active.panY };
+    setDragging(true);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -174,6 +208,7 @@ export function HeatmapViewer({
 
   const endDrag = () => {
     dragRef.current = null;
+    setDragging(false);
   };
 
   const showFocus = mode === "focus" || mode === "both";
@@ -183,7 +218,6 @@ export function HeatmapViewer({
     <div className={cn("relative", className)}>
       <div
         ref={stageRef}
-        onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -195,7 +229,12 @@ export function HeatmapViewer({
         style={{ touchAction: active.zoom > 1 ? "none" : "auto" }}
       >
         <div
-          className="absolute inset-0 origin-center transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+          className={cn(
+            "absolute inset-0 origin-center",
+            // Easing each pointer move would leave the design trailing the cursor.
+            !dragging &&
+              "transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+          )}
           style={{
             transform: `translate3d(${active.panX}px, ${active.panY}px, 0) scale(${active.zoom})`,
           }}

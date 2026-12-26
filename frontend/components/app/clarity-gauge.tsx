@@ -69,7 +69,7 @@ export function ClarityGauge({
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span
           className="tabular font-display font-bold leading-none"
-          style={{ fontSize: size * 0.26, color: band.hex }}
+          style={{ fontSize: size * 0.26, color: band.ink }}
         >
           {score.toFixed(1)}
         </span>
@@ -93,7 +93,7 @@ export function ClarityPill({ score }: { score: number | null }) {
   const band = clarityBand(score);
   return (
     <div className="flex items-center gap-2.5">
-      <span className="tabular text-[15px] font-bold" style={{ color: band.hex }}>
+      <span className="tabular text-[15px] font-bold" style={{ color: band.ink }}>
         {score.toFixed(1)}
       </span>
       <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--color-shell)]">

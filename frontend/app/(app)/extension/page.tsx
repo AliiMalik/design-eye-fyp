@@ -237,7 +237,7 @@ export default function ExtensionPage() {
                 },
               ].map((step, i) => (
                 <li key={step.title} className="flex gap-4">
-                  <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-[12.5px] font-semibold text-white">
+                  <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[12.5px] font-semibold text-white">
                     {i + 1}
                   </span>
                   <div>

@@ -76,6 +76,10 @@ test.describe.serial("single-design analysis", () => {
   test("rerun re-analyses without a new upload", async () => {
     await page.getByRole("button", { name: "Rerun" }).click();
     await expect(page.getByText("Re-analysis queued.")).toBeVisible();
+    // Wait to leave first: the old result stays on screen until the route
+    // changes, and its score would satisfy the next check straight away.
+    await expect(page).toHaveURL(/\/upload\?task=/);
+    await expect(page).toHaveURL(new RegExp(`/results/${assetId}`), { timeout: 120_000 });
     await expect(page.getByText(/Clarity Score: [\d.]+ out of 100/)).toBeVisible({ timeout: 120_000 });
   });
 
