@@ -66,8 +66,11 @@ def _basis(item: dict) -> str:
 def _styles() -> dict[str, ParagraphStyle]:
     base = getSampleStyleSheet()
     return {
+        # The stock Title is centred with 22pt leading, which set this one adrift
+        # of the left-aligned header and let its descenders touch the line below.
         "title": ParagraphStyle("t", parent=base["Title"], fontName="Helvetica-Bold",
-                                fontSize=22, textColor=BRAND_NAVY, spaceAfter=2),
+                                fontSize=22, leading=28, alignment=TA_LEFT,
+                                textColor=BRAND_NAVY, spaceAfter=4),
         "sub": ParagraphStyle("s", parent=base["Normal"], fontSize=9.5,
                               textColor=BRAND_MUTED, spaceAfter=10),
         "h2": ParagraphStyle("h2", parent=base["Heading2"], fontName="Helvetica-Bold",
