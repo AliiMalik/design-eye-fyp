@@ -12,6 +12,7 @@ import { z } from "zod";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/primitives";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { api, apiErrorMessage } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,7 @@ export default function RegisterPage() {
   const router = useRouter();
   const setSession = useAuthStore((s) => s.setSession);
   const [submitting, setSubmitting] = useState(false);
+  const hydrated = useHydrated();
 
   const {
     register,
@@ -200,7 +202,7 @@ export default function RegisterPage() {
           type="submit"
           variant="primary"
           size="lg"
-          disabled={submitting}
+          disabled={!hydrated || submitting}
           className="w-full"
           trailingIcon={<ArrowRight size={16} strokeWidth={1.5} />}
         >

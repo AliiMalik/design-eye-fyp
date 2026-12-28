@@ -65,6 +65,12 @@ annotations against `call.__globals__` — slowapi's module, not ours. With
 postponed annotations the request models silently degrade to query parameters and
 every rate-limited endpoint 422s. That module must keep eager annotations.
 
+**A server-rendered form whose submit button works before hydration.** The form
+is on screen before React attaches `onSubmit`, and submitting it then is a native
+GET: on a slow phone, login put the email and password in the address bar and the
+host's access log. Every form on a public page disables its submit button with
+`useHydrated()`, which also stops Enter.
+
 **Branching rendered structure on `useReducedMotion()`.** It disagrees between
 server and client; the hydration mismatch leaves revealed content stuck at
 `opacity: 0`. Reduced motion is handled globally by `MotionConfig
@@ -108,6 +114,11 @@ peak search once at SCANPATH_NODES and slices the first TOP_N_FOCUS_NODES for
 TC-09 pins focus_nodes at exactly 5. Timing lives only in
 `analytics.scanpath_timeline()` so the player, the video, and the PDF filmstrip
 cannot disagree.
+
+**A resting gaze is drawn once.** The replay holds each fixation for many frames.
+Drawing every one, each with a full-page blur, made the live GIF take 53 seconds.
+`build_clip` repeats the same array instead, and `encode_gif` spots the repeat by
+identity, so a frame in a clip must never be modified in place.
 
 **The checkpoint under-reads dark UI, and is shown a brightened copy.**
 Measured: one layout, colours flipped, edge density held constant, clarity 89.28

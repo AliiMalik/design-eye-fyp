@@ -12,6 +12,7 @@ import { z } from "zod";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/primitives";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { SESSION_EXPIRED_FLAG, api, apiErrorMessage } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import { PASSWORD_RESET_ENABLED } from "@/lib/features";
@@ -29,6 +30,7 @@ function LoginForm() {
   const setSession = useAuthStore((s) => s.setSession);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const hydrated = useHydrated();
 
   const {
     register,
@@ -126,7 +128,7 @@ function LoginForm() {
         type="submit"
         variant="navy"
         size="lg"
-        disabled={submitting}
+        disabled={!hydrated || submitting}
         className="w-full"
         trailingIcon={<ArrowRight size={16} strokeWidth={1.5} />}
       >

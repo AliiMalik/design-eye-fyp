@@ -10,6 +10,7 @@ import { z } from "zod";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/primitives";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { api, apiErrorMessage } from "@/lib/api";
 import type { ResetRequestResponse } from "@/types/api";
 
@@ -23,6 +24,7 @@ export default function ForgotPasswordPage() {
   const [devToken, setDevToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const hydrated = useHydrated();
 
   const {
     register,
@@ -113,7 +115,7 @@ export default function ForgotPasswordPage() {
             type="submit"
             variant="primary"
             size="lg"
-            disabled={submitting}
+            disabled={!hydrated || submitting}
             className="w-full"
           >
             {submitting ? "Sending…" : "Send reset link"}

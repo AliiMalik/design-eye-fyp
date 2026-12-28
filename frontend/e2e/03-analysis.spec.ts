@@ -136,6 +136,8 @@ test.describe.serial("single-design analysis", () => {
     acceptNextConfirm(page);
     await page.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByText("Analysis deleted.")).toBeVisible();
+    // The app is on its way there; leaving sooner collides with it.
+    await expect(page).toHaveURL(/\/projects$/);
     await page.goto(`/results/${assetId}`);
     await expect(page.getByText(/may have been removed/)).toBeVisible();
   });

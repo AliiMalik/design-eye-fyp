@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Request } from "@playwright/test";
 
 import { isUncovered } from "./helpers";
 
@@ -19,9 +19,28 @@ export const PHONE_SIZES = [
 /** Apple's guideline is 44pt; 40px is the floor this app holds its main controls to. */
 export const MIN_TAP_PX = 40;
 
+const QUIET_MS = 400;
+const openRequests = new WeakMap<Page, Set<Request>>();
+
+/** Lets `settle` see requests that start after the document's own load. */
+export function trackRequests(page: Page): void {
+  const open = new Set<Request>();
+  openRequests.set(page, open);
+  page.on("request", (r) => open.add(r));
+  page.on("requestfinished", (r) => open.delete(r));
+  page.on("requestfailed", (r) => open.delete(r));
+}
+
+/**
+ * "networkidle" is reached once per document, so after an in-app navigation it
+ * returns at once while link preloads are still running. On a tracked page this
+ * also waits for those.
+ */
 export async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle").catch(() => undefined);
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(QUIET_MS);
+  const open = openRequests.get(page);
+  for (let i = 0; open && open.size > 0 && i < 25; i++) await page.waitForTimeout(QUIET_MS);
 }
 
 /**

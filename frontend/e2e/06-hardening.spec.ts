@@ -9,7 +9,7 @@ import {
   registerViaApi,
   type TestUser,
 } from "./helpers";
-import { settle } from "./screen-checks";
+import { settle, trackRequests } from "./screen-checks";
 
 /**
  * The ways a live deployment breaks that the journey specs don't exercise:
@@ -23,6 +23,7 @@ const FAKE_ID = "00000000-0000-4000-8000-000000000000";
 
 /** Collect uncaught exceptions and console errors for the life of the page. */
 function watchErrors(page: Page): string[] {
+  trackRequests(page);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => {
@@ -48,6 +49,21 @@ test.describe("public pages", () => {
       await settle(page);
       await expect(page.getByText("This page didn’t load")).toHaveCount(0);
       expect(errors).toEqual([]);
+    });
+  }
+
+  // A phone on a slow network shows the form well before the code behind it.
+  // Submitting then once put the email and password in the address bar.
+  for (const path of ["/login", "/register", "/forgot-password", "/reset-password"]) {
+    test(`${path} cannot be submitted before its code has loaded`, async ({ page }) => {
+      await page.route(/\/_next\/static\/.*\.js/, (route) => route.abort());
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      const field = page.locator("form input:not([type=checkbox])").last();
+      await field.fill("typed-too-early");
+      await expect(page.locator("form button[type=submit]")).toBeDisabled();
+      await field.press("Enter");
+      await page.waitForTimeout(500);
+      expect(new URL(page.url()).search).toBe("");
     });
   }
 
@@ -194,6 +210,20 @@ test.describe("signed in", () => {
         .map((img) => img.src),
     );
     expect(broken).toEqual([]);
+  });
+
+  test("a login typed before the page's code arrives still signs in", async ({ page }) => {
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      await new Promise((done) => setTimeout(done, 2_000));
+      await route.continue().catch(() => undefined);
+    });
+    await page.goto("/login", { waitUntil: "commit" });
+    await page.getByLabel("Email address").fill(user.email);
+    await page.getByLabel("Password", { exact: true }).fill(user.password);
+    await expect(page.getByRole("button", { name: "Log in to workspace" })).toBeDisabled();
+    await page.getByRole("button", { name: "Log in to workspace" }).click();
+    await expect(page).toHaveURL(/\/(dashboard|welcome)/, { timeout: 45_000 });
+    expect(page.url()).not.toContain("password");
   });
 
   test("a link to a deleted or unknown result is handled", async ({ page }) => {

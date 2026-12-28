@@ -12,6 +12,7 @@ import { z } from "zod";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/primitives";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { api, apiErrorMessage } from "@/lib/api";
 import type { MessageResponse } from "@/types/api";
 
@@ -37,6 +38,7 @@ function ResetForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [submitting, setSubmitting] = useState(false);
+  const hydrated = useHydrated();
 
   const {
     register,
@@ -111,7 +113,7 @@ function ResetForm() {
         type="submit"
         variant="primary"
         size="lg"
-        disabled={submitting}
+        disabled={!hydrated || submitting}
         className="w-full"
       >
         {submitting ? "Updating…" : "Update password"}
