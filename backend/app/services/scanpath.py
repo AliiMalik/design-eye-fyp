@@ -31,6 +31,10 @@ TRAIL_ALPHA = 0.55
 DIM_FACTOR = 0.45            # how much the unvisited image is darkened
 GAZE_RADIUS = 26
 HALO_RADIUS = 78
+HALO_SIGMA = HALO_RADIUS / 2.2
+# Past this distance the blurred halo is exactly zero: OpenCV cuts a float
+# Gaussian off at 4 sigma.
+HALO_REACH = HALO_RADIUS + int(np.ceil(4 * HALO_SIGMA)) + 2
 
 ACCENT = (237, 92, 92)       # RGB, current gaze
 VISITED = (79, 91, 213)      # RGB, already-seen fixations
@@ -91,23 +95,38 @@ def _gaze_position(timeline: list[dict], t_ms: int) -> tuple[float, float, int]:
     return float(last["x"]), float(last["y"]), len(timeline)
 
 
-def _draw_frame(base: np.ndarray, timeline: list[dict], scale: float,
-                t_ms: int) -> np.ndarray:
-    """Composite one frame: dimmed page, revealed trail, foveal spotlight."""
-    height, width = base.shape[:2]
-    gx, gy, seen = _gaze_position(timeline, t_ms)
-    gx, gy = gx * scale, gy * scale
+def _light_gaze(frame: np.ndarray, base: np.ndarray, x: int, y: int) -> None:
+    """Lift a soft circle around the gaze out of the dimmed page, in place.
 
-    # Dim the page, then lift a soft circle around the current gaze so the eye
-    # is drawn where the prediction says a viewer would be looking.
-    frame = (base.astype(np.float32) * DIM_FACTOR)
-    spotlight = np.zeros((height, width), dtype=np.float32)
-    cv2.circle(spotlight, (int(gx), int(gy)), HALO_RADIUS, 1.0, -1)
-    spotlight = cv2.GaussianBlur(spotlight, (0, 0), HALO_RADIUS / 2.2)
+    Only the halo's own neighbourhood is touched. Blurring the whole page for it
+    was most of the render, and gave the same pixels.
+    """
+    height, width = base.shape[:2]
+    top, bottom = max(0, y - HALO_REACH), min(height, y + HALO_REACH + 1)
+    left, right = max(0, x - HALO_REACH), min(width, x + HALO_REACH + 1)
+    if top >= bottom or left >= right:
+        return
+
+    spotlight = np.zeros((bottom - top, right - left), dtype=np.float32)
+    cv2.circle(spotlight, (x - left, y - top), HALO_RADIUS, 1.0, -1)
+    spotlight = cv2.GaussianBlur(spotlight, (0, 0), HALO_SIGMA)
     if spotlight.max() > 0:
         spotlight /= spotlight.max()
-    frame = frame + base.astype(np.float32) * (1.0 - DIM_FACTOR) * spotlight[..., None]
-    frame = np.clip(frame, 0, 255).astype(np.uint8)
+
+    page = base[top:bottom, left:right].astype(np.float32)
+    lit = page * DIM_FACTOR + page * (1.0 - DIM_FACTOR) * spotlight[..., None]
+    frame[top:bottom, left:right] = np.clip(lit, 0, 255).astype(np.uint8)
+
+
+def _draw_frame(base: np.ndarray, dimmed: np.ndarray, timeline: list[dict],
+                scale: float, gaze: tuple[float, float, int]) -> np.ndarray:
+    """Composite one frame: dimmed page, revealed trail, foveal spotlight."""
+    gx, gy, seen = gaze
+    gx, gy = gx * scale, gy * scale
+
+    # The eye is drawn where the prediction says a viewer would be looking.
+    frame = dimmed.copy()
+    _light_gaze(frame, base, int(gx), int(gy))
 
     overlay = frame.copy()
 
@@ -155,10 +174,21 @@ def build_clip(image: Image.Image, nodes: list[dict],
     fitted, scale = _fit(image.convert("RGB"))
     base = np.array(fitted, dtype=np.uint8)
 
+    dimmed = (base.astype(np.float32) * DIM_FACTOR).astype(np.uint8)
+
     total_ms = timeline[-1]["end_ms"] + hold_ms
     step_ms = int(1000 / FPS)
-    frames = [_draw_frame(base, timeline, scale, t)
-              for t in range(0, total_ms, step_ms)]
+
+    # The gaze rests on each fixation for many frames. Those frames are the same
+    # picture, so they share one array: drawing each again took the live server
+    # half a minute, and the encoders can tell a repeat by identity.
+    frames: list[np.ndarray] = []
+    drawn: tuple[float, float, int] | None = None
+    for t in range(0, total_ms, step_ms):
+        gaze = _gaze_position(timeline, t)
+        frames.append(frames[-1] if gaze == drawn
+                      else _draw_frame(base, dimmed, timeline, scale, gaze))
+        drawn = gaze
 
     return ScanpathClip(frames=frames, width=base.shape[1], height=base.shape[0],
                         fps=FPS, duration_ms=total_ms)
@@ -166,12 +196,22 @@ def build_clip(image: Image.Image, nodes: list[dict],
 
 def encode_gif(clip: ScanpathClip) -> bytes:
     """Animated GIF via Pillow. No external binary required."""
-    images = [Image.fromarray(f) for f in clip.frames]
+    step_ms = int(1000 / clip.fps)
+    images: list[Image.Image] = []
+    durations: list[int] = []
+    previous: np.ndarray | None = None
+    for frame in clip.frames:
+        if frame is previous:
+            durations[-1] += step_ms
+            continue
+        images.append(Image.fromarray(frame))
+        durations.append(step_ms)
+        previous = frame
+
     buf = io.BytesIO()
     images[0].save(
         buf, format="GIF", save_all=True, append_images=images[1:],
-        duration=int(1000 / clip.fps), loop=0, optimize=True,
-        disposal=2,
+        duration=durations, loop=0, optimize=True, disposal=2,
     )
     return buf.getvalue()
 

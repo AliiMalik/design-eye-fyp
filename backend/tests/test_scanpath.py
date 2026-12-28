@@ -2,12 +2,14 @@
 
 import io
 
+import cv2
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageSequence
 
 from app.config import settings
 from app.ml.inference import load_model, predict_saliency
+from app.services import scanpath
 from app.services.analytics import (
     SACCADE_MS,
     SCANPATH_NODES,
@@ -133,6 +135,34 @@ def test_clip_frames_actually_differ(clip):
     assert not np.array_equal(middle, last)
 
 
+def test_a_resting_gaze_is_drawn_once(clip):
+    """Drawing each repeat again made the live export take the better part of a minute."""
+    assert len({id(f) for f in clip.frames}) < len(clip.frames) / 2
+
+
+def test_a_single_fixation_still_exports(busy_mockup):
+    """Every frame is the same picture, so the GIF holds just one."""
+    still = build_clip(busy_mockup, [{"x": 500, "y": 350, "rank": 1, "intensity": 0.9}])
+    assert len({id(f) for f in still.frames}) == 1
+    with Image.open(io.BytesIO(encode_gif(still))) as gif:
+        assert gif.info["duration"] == len(still.frames) * int(1000 / still.fps)
+
+
+@pytest.mark.parametrize("x, y", [(500, 350), (0, 0), (999, 699), (3, 690)])
+def test_the_halo_matches_one_blurred_over_the_whole_page(busy_mockup, x, y):
+    base = np.array(busy_mockup, dtype=np.uint8)
+    spotlight = np.zeros(base.shape[:2], dtype=np.float32)
+    cv2.circle(spotlight, (x, y), scanpath.HALO_RADIUS, 1.0, -1)
+    spotlight = cv2.GaussianBlur(spotlight, (0, 0), scanpath.HALO_SIGMA)
+    spotlight /= spotlight.max()
+    page, dim = base.astype(np.float32), scanpath.DIM_FACTOR
+    whole = np.clip(page * dim + page * (1.0 - dim) * spotlight[..., None], 0, 255)
+
+    frame = (page * dim).astype(np.uint8)
+    scanpath._light_gaze(frame, base, x, y)
+    assert np.array_equal(frame, whole.astype(np.uint8))
+
+
 def test_build_clip_rejects_an_empty_sequence(busy_mockup):
     with pytest.raises(ValueError):
         build_clip(busy_mockup, [])
@@ -142,6 +172,12 @@ def test_gif_encodes_to_valid_bytes(clip):
     data = encode_gif(clip)
     assert data[:6] in GIF_MAGIC
     assert len(data) > 10_000
+
+
+def test_gif_plays_for_as_long_as_the_clip(clip):
+    with Image.open(io.BytesIO(encode_gif(clip))) as gif:
+        total = sum(frame.info["duration"] for frame in ImageSequence.Iterator(gif))
+    assert total == len(clip.frames) * int(1000 / clip.fps)
 
 
 def test_filmstrip_is_a_png_contact_sheet(clip):
